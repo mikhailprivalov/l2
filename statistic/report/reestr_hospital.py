@@ -129,11 +129,7 @@ def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary
         ('Итого сумма', 16),
     ]
     if not with_mode_prices:
-        columns = [
-            column
-            for column in columns
-            if column[0] not in ('Цито', 'Экспресс', 'Динамика', 'Ночные')
-        ]
+        columns = [column for column in columns if column[0] not in ('Цито', 'Экспресс', 'Динамика', 'Ночные')]
         total_index = next(index for index, column in enumerate(columns) if column[0] == 'Итого сумма')
         columns[total_index:total_index] = [
             ('Тариф Срочные', 8),
