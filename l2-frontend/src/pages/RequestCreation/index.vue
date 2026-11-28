@@ -121,6 +121,8 @@ const defaultRequestFields = () => ({
   finSource: null as number | null,
   dose: '',
   cito: false,
+  isDynamic: false,
+  isExpress: false,
   anamnesis: '',
   comment: '',
   files: [] as any[],

@@ -31,18 +31,27 @@
             />
           </div>
           <div
+            v-if="showCito || showDynamic || showExpress"
             class="half-width"
             style="padding-top: 25px; display: flex; gap: 20px;"
           >
             <FormulateInput
+              v-if="showCito"
               type="checkbox"
               name="cito"
               label="Cito"
             />
             <FormulateInput
+              v-if="showDynamic"
               type="checkbox"
               name="isDynamic"
               label="Динамика"
+            />
+            <FormulateInput
+              v-if="showExpress"
+              type="checkbox"
+              name="isExpress"
+              label="Экспресс"
             />
           </div>
         </div>
@@ -242,6 +251,9 @@ const fileInput = ref<HTMLInputElement>();
 const notify = useNotify();
 const store = useStore();
 const finSourceTouched = ref(false);
+const showCito = computed(() => store.getters.user_data?.requestAllowCito !== false);
+const showDynamic = computed(() => store.getters.user_data?.requestAllowDynamic !== false);
+const showExpress = computed(() => store.getters.user_data?.requestAllowExpress !== false);
 const showCode = computed(() => !!store.getters.modules.show_code_in_request_creation);
 const showAnatomicalArea = computed(() => !!store.getters.modules.show_anatomical_area_in_request_creation);
 const clinicalCellClass = computed(() => (showCode.value ? 'third-width' : 'half-width'));

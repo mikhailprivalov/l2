@@ -2,7 +2,98 @@ from openpyxl.styles import Border, Side, Alignment, Font, NamedStyle
 from openpyxl.utils import get_column_letter
 
 
-def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary=False):
+def registry_price_parts(row):
+    return {
+        "coast": getattr(row, "coast", None),
+        "coast_cito": getattr(row, "coast_cito", None),
+        "coast_express": getattr(row, "coast_express", None),
+        "coast_dynamics": getattr(row, "coast_dynamics", None),
+        "coast_night": getattr(row, "coast_night", None),
+    }
+
+
+def _clock_minutes(value):
+    pieces = str(value or "").strip().split(":")
+    if len(pieces) < 2:
+        return None
+    try:
+        return int(pieces[0]) * 60 + int(pieces[1])
+    except ValueError:
+        return None
+
+
+def registry_hospital_clock(created_at, hospital_zone, fallback_zone=None):
+    if created_at is None:
+        return None
+    import pytz
+    from django.utils import timezone
+    from laboratory.settings import TIME_ZONE
+
+    if fallback_zone is None:
+        fallback_zone = TIME_ZONE
+    zone_name = (hospital_zone or "").strip() or fallback_zone
+    try:
+        zone = pytz.timezone(zone_name)
+    except pytz.UnknownTimeZoneError:
+        zone = pytz.timezone(fallback_zone)
+    if timezone.is_naive(created_at):
+        created_at = timezone.make_aware(created_at, pytz.timezone(fallback_zone))
+    return created_at.astimezone(zone).strftime("%H:%M")
+
+
+def registry_is_night(time_value, intervals=None):
+    if intervals is None:
+        from laboratory.settings import PRICE_NIGHT_HOURS
+
+        intervals = PRICE_NIGHT_HOURS
+    current = _clock_minutes(time_value)
+    if current is None or not intervals:
+        return False
+    for start, end in intervals:
+        start_minutes = _clock_minutes(start)
+        end_minutes = _clock_minutes(end)
+        if start_minutes is None or end_minutes is None:
+            continue
+        if start_minutes <= current <= end_minutes:
+            return True
+    return False
+
+
+def _money(value):
+    if value is None or value == "":
+        return 0
+    return float(value)
+
+
+def registry_mode_amounts(parts, is_cito, is_express, is_dynamic, created_time):
+    parts = parts or {}
+    base = _money(parts.get("coast"))
+    cito = _money(parts.get("coast_cito")) if is_cito else 0
+    express = _money(parts.get("coast_express")) if is_express else 0
+    dynamic = _money(parts.get("coast_dynamics")) if is_dynamic else 0
+    night = _money(parts.get("coast_night")) if registry_is_night(created_time) else 0
+    return {
+        "tarif_coast": base,
+        "tarif_contrast": 0,
+        "tarif_cito": cito,
+        "tarif_express": express,
+        "tarif_dynamic": dynamic,
+        "tarif_night": night,
+        "total": base + cito + express + dynamic + night,
+    }
+
+
+def add_summary_total(bucket, title, total):
+    title = title or ""
+    row = bucket.get(title)
+    if row is None:
+        bucket[title] = {"count": 1, "coast": total}
+    else:
+        row["count"] += 1
+        row["coast"] += total
+
+
+def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary=False, with_mode_prices=False):
     style_border = NamedStyle(name="style_border_ca5")
     bd = Side(style='thin', color="000000")
     style_border.border = Border(left=bd, top=bd, right=bd, bottom=bd)
@@ -31,11 +122,20 @@ def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary
         ('Источник финансирования', 25),
         ('Тариф услуги', 8),
         ('Тариф контраста', 8),
-        ('Тариф Срочные', 8),
-        ('Тариф Динамика', 8),
-        ('Тариф Расширенные', 8),
+        ('Цито', 8),
+        ('Экспресс', 8),
+        ('Динамика', 8),
+        ('Ночные', 8),
         ('Итого сумма', 16),
     ]
+    if not with_mode_prices:
+        columns = [column for column in columns if column[0] not in ('Цито', 'Экспресс', 'Динамика', 'Ночные')]
+        total_index = next(index for index, column in enumerate(columns) if column[0] == 'Итого сумма')
+        columns[total_index:total_index] = [
+            ('Тариф Срочные', 8),
+            ('Тариф Динамика', 8),
+            ('Тариф Расширенные', 8),
+        ]
     if not with_summary:
         columns = [column for column in columns if column[0] != 'Обобщение']
     if not with_fin_source:
@@ -50,7 +150,7 @@ def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary
     return ws1
 
 
-def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_fin_source=False, with_summary=False):
+def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_fin_source=False, with_summary=False, with_mode_prices=False):
     style_border1 = NamedStyle(name="style_border1")
     bd = Side(style='thin', color="000000")
     style_border1.border = Border(left=bd, top=bd, right=bd, bottom=bd)
@@ -64,7 +164,8 @@ def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_f
     summary_shift = 1 if with_summary else 0
     tariff_col = (15 if with_fin_source else 14) + summary_shift
     doctor_col = 13 + summary_shift
-    total_col = tariff_col + 5
+    price_span = 6 if with_mode_prices else 5
+    total_col = tariff_col + price_span
     r = 5
     for v in result_query:
         r += 1
@@ -85,12 +186,26 @@ def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_f
         ws1.cell(row=r, column=doctor_col).value = f'{v.get("doctor_family", "-")} {v.get("doctor_name", "-")} {v.get("doctor_patronymic", "-")}'
         if with_fin_source:
             ws1.cell(row=r, column=doctor_col + 1).value = v.get("fin_source") or ""
-        ws1.cell(row=r, column=tariff_col).value = v.get("tarif_coast", "-")
-        ws1.cell(row=r, column=tariff_col + 1).value = v.get("tarif_contrast", "-")
-        ws1.cell(row=r, column=tariff_col + 2).value = v.get("tarif_dynamic", "-")
-        ws1.cell(row=r, column=tariff_col + 3).value = v.get("tarif_extension", "-")
-        ws1.cell(row=r, column=tariff_col + 4).value = v.get("tarif_night", "-")
-        ws1.cell(row=r, column=total_col).value = f'=SUM({get_column_letter(tariff_col)}{r}:{get_column_letter(tariff_col + 4)}{r})'
+        if with_mode_prices:
+            price_values = [
+                v.get("tarif_coast") or 0,
+                v.get("tarif_contrast") or 0,
+                v.get("tarif_cito") or 0,
+                v.get("tarif_express") or 0,
+                v.get("tarif_dynamic") or 0,
+                v.get("tarif_night") or 0,
+            ]
+        else:
+            price_values = [
+                v.get("tarif_coast", "-"),
+                v.get("tarif_contrast", "-"),
+                v.get("tarif_dynamic", "-"),
+                v.get("tarif_extension", "-"),
+                v.get("tarif_night", "-"),
+            ]
+        for offset, price_value in enumerate(price_values):
+            ws1.cell(row=r, column=tariff_col + offset).value = price_value
+        ws1.cell(row=r, column=total_col).value = f'=SUM({get_column_letter(tariff_col)}{r}:{get_column_letter(tariff_col + price_span - 1)}{r})'
     r_sum = r
     r += 1
     total_label_col = tariff_col + 1
@@ -108,7 +223,7 @@ def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_f
     ws1.cell(row=r, column=2).value = 'Кол-во'
     sum_col = 3
     if with_summary:
-        ws1.cell(row=r, column=3).value = 'Средняя цена'
+        ws1.cell(row=r, column=3).value = 'Цена'
         sum_col = 4
     ws1.cell(row=r, column=sum_col).value = 'Сумма'
     r += 1

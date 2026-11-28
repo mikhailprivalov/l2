@@ -40,6 +40,7 @@
       </div>
 
       <FormulateForm
+        name="org-data"
         v-model="org"
         @submit="save"
       >
@@ -189,6 +190,35 @@
           </div>
         </div>
 
+        <div class="row f-row">
+          <div class="col-xs-12">
+            <label class="org-field-label">Создание заявки</label>
+            <div class="org-request-checks">
+              <label class="org-top-check">
+                <input
+                  v-model="requestAllowCito"
+                  type="checkbox"
+                >
+                Cito
+              </label>
+              <label class="org-top-check">
+                <input
+                  v-model="requestAllowDynamic"
+                  type="checkbox"
+                >
+                Динамика
+              </label>
+              <label class="org-top-check">
+                <input
+                  v-model="requestAllowExpress"
+                  type="checkbox"
+                >
+                Экспресс
+              </label>
+            </div>
+          </div>
+        </div>
+
         <template v-if="ftp && hasAccessToAllHospitals">
           <div class="full-width show-layout">
             <FormulateInput
@@ -310,6 +340,7 @@
       <h5>Добавить новый или заменить генератор</h5>
 
       <FormulateForm
+        name="org-generator"
         v-model="generator"
         @submit="saveGenerator"
       >
@@ -360,7 +391,7 @@
         />
         <FormulateInput
           type="submit"
-          label="Сохранить"
+          label="Добавить генератор"
           :disabled="loading"
         />
 
@@ -398,6 +429,9 @@ import { selectFile } from '@/utils';
       hide: false,
       defaultFinSource: null,
       disabledFinSources: [],
+      requestAllowCito: true,
+      requestAllowDynamic: true,
+      requestAllowExpress: true,
       finSourceOptions: [],
       schemaDocxName: '',
       schemaDocxResult: null,
@@ -437,6 +471,12 @@ export default class ConstructOrg extends Vue {
   defaultFinSource: number | null;
 
   disabledFinSources: number[];
+
+  requestAllowCito: boolean;
+
+  requestAllowDynamic: boolean;
+
+  requestAllowExpress: boolean;
 
   finSourceOptions: Array<{ id: number; label: string }>;
 
@@ -501,6 +541,9 @@ export default class ConstructOrg extends Vue {
       hide: this.hide,
       defaultFinSource: this.defaultFinSource,
       disabledFinSources: this.disabledFinSources || [],
+      requestAllowCito: this.requestAllowCito,
+      requestAllowDynamic: this.requestAllowDynamic,
+      requestAllowExpress: this.requestAllowExpress,
       schemaDocxResult: this.schemaDocxResult,
       clearSchemaDocxResult: this.clearSchemaDocxResult,
     });
@@ -542,6 +585,9 @@ export default class ConstructOrg extends Vue {
     this.defaultFinSource = finSourceOptions.some((row) => row.id === defaultFinSource) ? defaultFinSource : null;
     const disabledFinSources = Array.isArray(org.disabledFinSources) ? org.disabledFinSources : [];
     this.disabledFinSources = disabledFinSources.filter((id) => finSourceOptions.some((row) => row.id === id));
+    this.requestAllowCito = org.requestAllowCito !== false;
+    this.requestAllowDynamic = org.requestAllowDynamic !== false;
+    this.requestAllowExpress = org.requestAllowExpress !== false;
     this.schemaDocxName = org.schemaDocxResultName || '';
     this.schemaDocxResult = null;
     this.clearSchemaDocxResult = false;
@@ -686,6 +732,12 @@ export default class ConstructOrg extends Vue {
   gap: 6px;
   margin: 0;
   font-weight: normal;
+}
+
+.org-request-checks {
+  display: flex;
+  align-items: center;
+  gap: 16px;
 }
 
 .org-fin-source,

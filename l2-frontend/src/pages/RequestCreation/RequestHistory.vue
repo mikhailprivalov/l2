@@ -431,20 +431,39 @@
                         placeholder="мЗв"
                       >
                     </div>
-                    <div class="detail-params-field detail-params-field--checkboxes">
-                      <label class="detail-checkbox">
+                    <div
+                      v-if="showCito || showDynamic || showExpress"
+                      class="detail-params-field detail-params-field--checkboxes"
+                    >
+                      <label
+                        v-if="showCito"
+                        class="detail-checkbox"
+                      >
                         <input
                           v-model="editForm.cito"
                           type="checkbox"
                         >
                         Cito
                       </label>
-                      <label class="detail-checkbox">
+                      <label
+                        v-if="showDynamic"
+                        class="detail-checkbox"
+                      >
                         <input
                           v-model="editForm.isDynamic"
                           type="checkbox"
                         >
                         Динамика
+                      </label>
+                      <label
+                        v-if="showExpress"
+                        class="detail-checkbox"
+                      >
+                        <input
+                          v-model="editForm.isExpress"
+                          type="checkbox"
+                        >
+                        Экспресс
                       </label>
                     </div>
                   </div>
@@ -526,13 +545,26 @@
                       :class="{ 'empty-value': !requestDetails.contrastText }"
                     >{{ requestDetails.contrastText || '(не указан)' }}</span>
                   </div>
-                  <div class="detail-row">
+                  <div
+                    v-if="showCito"
+                    class="detail-row"
+                  >
                     <span class="detail-label">Срочность:</span>
                     <span class="detail-value">{{ requestDetails.isCito ? 'Cito' : 'Обычное' }}</span>
                   </div>
-                  <div class="detail-row">
+                  <div
+                    v-if="showDynamic"
+                    class="detail-row"
+                  >
                     <span class="detail-label">Динамика:</span>
                     <span class="detail-value">{{ requestDetails.isDynamic ? 'Да' : 'Нет' }}</span>
+                  </div>
+                  <div
+                    v-if="showExpress"
+                    class="detail-row"
+                  >
+                    <span class="detail-label">Экспресс:</span>
+                    <span class="detail-value">{{ requestDetails.isExpress ? 'Да' : 'Нет' }}</span>
                   </div>
                 </template>
                 <div class="detail-row">
@@ -725,6 +757,9 @@ const notify = useNotify();
 const loader = useLoader();
 const { printResults } = usePrint();
 const store = useStore();
+const showCito = computed(() => store.getters.user_data?.requestAllowCito !== false);
+const showDynamic = computed(() => store.getters.user_data?.requestAllowDynamic !== false);
+const showExpress = computed(() => store.getters.user_data?.requestAllowExpress !== false);
 const showCode = computed(() => !!store.getters.modules.show_code_in_request_creation);
 const showAnatomicalArea = computed(() => !!store.getters.modules.show_anatomical_area_in_request_creation);
 
@@ -779,6 +814,7 @@ type EditForm = {
   dose: string;
   cito: boolean;
   isDynamic: boolean;
+  isExpress: boolean;
   currentContrast: number;
   contrastAmount: string;
   requestCode: string;
@@ -797,6 +833,7 @@ const defaultEditForm = (): EditForm => ({
   dose: '',
   cito: false,
   isDynamic: false,
+  isExpress: false,
   currentContrast: -1,
   contrastAmount: '',
   requestCode: '',
@@ -1128,6 +1165,7 @@ const populateEditForm = (details: any) => {
     dose: details.dose || '',
     cito: details.isCito || false,
     isDynamic: details.isDynamic || false,
+    isExpress: details.isExpress || false,
     currentContrast: details.currentContrast ?? -1,
     contrastAmount: details.contrastAmount || '',
     requestCode: details.requestCode || '',
@@ -1225,6 +1263,7 @@ const saveRequestDetails = async () => {
         dose: editForm.value.dose,
         cito: editForm.value.cito,
         isDynamic: editForm.value.isDynamic,
+        isExpress: editForm.value.isExpress,
         currentContrast: editForm.value.currentContrast,
         contrastAmount: editForm.value.contrastAmount,
         requestCode: editForm.value.requestCode,
