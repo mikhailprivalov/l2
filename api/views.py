@@ -702,6 +702,9 @@ def current_user_info(request):
             ret["hospital"] = doctorprofile.get_hospital_id()
             ret["hospital_title"] = doctorprofile.get_hospital_title()
             ret["defaultFinSource"] = doctorprofile.hospital.default_fin_source_id if doctorprofile.hospital_id else None
+            ret["requestAllowCito"] = doctorprofile.hospital.request_allow_cito if doctorprofile.hospital_id else True
+            ret["requestAllowDynamic"] = doctorprofile.hospital.request_allow_dynamic if doctorprofile.hospital_id else True
+            ret["requestAllowExpress"] = doctorprofile.hospital.request_allow_express if doctorprofile.hospital_id else True
             ret["all_hospitals_users_control"] = doctorprofile.all_hospitals_users_control
             ret["specialities"] = [] if not doctorprofile.specialities else [doctorprofile.specialities.title]
             database_groups = list(user.groups.values_list("name", flat=True))
@@ -2383,6 +2386,9 @@ def organization_data(request):
         "defaultFinSource": hospital.default_fin_source_id,
         "finSources": [{"id": source.pk, "label": f"{source.base.title} — {source.title}"} for source in fin_sources],
         "disabledFinSources": [source.pk for source in fin_sources if source.pk in disabled_fin_source_ids],
+        "requestAllowCito": hospital.request_allow_cito,
+        "requestAllowDynamic": hospital.request_allow_dynamic,
+        "requestAllowExpress": hospital.request_allow_express,
         "schemaDocxResultName": os.path.basename(hospital.schema_docx_result_created_direction_hospital.name) if hospital.schema_docx_result_created_direction_hospital else "",
     }
 
@@ -2504,6 +2510,9 @@ def organization_data_update(request):
         "clearSchemaDocxResult": bool,
         "schemaDocxResult": dict,
         "disabledFinSources": list,
+        "requestAllowCito": bool,
+        "requestAllowDynamic": bool,
+        "requestAllowExpress": bool,
     }
 
     data = data_parse(
@@ -2530,6 +2539,9 @@ def organization_data_update(request):
             "clearSchemaDocxResult": False,
             "schemaDocxResult": None,
             "disabledFinSources": [],
+            "requestAllowCito": True,
+            "requestAllowDynamic": True,
+            "requestAllowExpress": True,
         },
     )
 
@@ -2562,6 +2574,9 @@ def organization_data_update(request):
     clear_schema_docx = bool(data[26])
     schema_docx_result = data[27]
     disabled_fin_source_ids = _org_disabled_fin_source_ids(data[28])
+    request_allow_cito = bool(data[29])
+    request_allow_dynamic = bool(data[30])
+    request_allow_express = bool(data[31])
 
     if not title:
         return status_response(False, "Название не может быть пустым")
@@ -2610,6 +2625,9 @@ def organization_data_update(request):
         "strict_data_ownership": hospital.strict_data_ownership,
         "default_fin_source_id": hospital.default_fin_source_id,
         "disabled_fin_source_ids": sorted(set(DisableIstochnikiFinansirovaniya.objects.filter(hospital=hospital, fin_source__hide=False).values_list("fin_source_id", flat=True))),
+        "request_allow_cito": hospital.request_allow_cito,
+        "request_allow_dynamic": hospital.request_allow_dynamic,
+        "request_allow_express": hospital.request_allow_express,
         "schema_docx_result": _org_schema_docx_name(hospital),
         **(
             {
@@ -2643,6 +2661,9 @@ def organization_data_update(request):
         "strict_data_ownership": strict_data_ownership,
         "default_fin_source_id": fin_source.pk if fin_source else None,
         "disabled_fin_source_ids": sorted(disabled_fin_source_ids),
+        "request_allow_cito": request_allow_cito,
+        "request_allow_dynamic": request_allow_dynamic,
+        "request_allow_express": request_allow_express,
         "schema_docx_result": _org_schema_docx_next_name(hospital, schema_docx_result, clear_schema_docx),
         **(
             {
@@ -2679,6 +2700,9 @@ def organization_data_update(request):
     hospital.time_zone = time_zone
     hospital.strict_data_ownership = strict_data_ownership
     hospital.default_fin_source = fin_source
+    hospital.request_allow_cito = request_allow_cito
+    hospital.request_allow_dynamic = request_allow_dynamic
+    hospital.request_allow_express = request_allow_express
     _apply_org_schema_docx(hospital, schema_docx_result, clear_schema_docx)
 
     if has_full_ftp_access:

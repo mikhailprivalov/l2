@@ -605,6 +605,7 @@ class Napravleniya(models.Model):
     ecp_direction_number = models.CharField(max_length=64, default=None, blank=True, null=True, db_index=True, help_text='Id-направления ЕЦП')
     is_cito = models.BooleanField(default=False, blank=True, help_text='Срочное исполнение')
     is_dynamic = models.BooleanField(default=False, blank=True, help_text='Динамика описание')
+    is_express = models.BooleanField(default=False, blank=True, help_text='Экспресс')
     is_request = models.BooleanField(default=False, blank=True, db_index=True, help_text='Флаг заявки')
     fact_research_date = models.DateField(blank=True, null=True, default=None, help_text='Фактическая дата проведения исследования')
     fact_research_time = models.TimeField(blank=True, null=True, default=None, help_text='Фактическое время проведения исследования')

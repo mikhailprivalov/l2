@@ -55,7 +55,7 @@ def get_research_coast_by_prce(price_id):
     with connection.cursor() as cursor:
         cursor.execute(
             """
-        SELECT price_name_id, research_id, coast, coast_cito
+        SELECT price_name_id, research_id, coast, coast_cito, coast_express, coast_dynamics, coast_night
         FROM contracts_pricecoast
         WHERE contracts_pricecoast.price_name_id in %(price_id)s
         

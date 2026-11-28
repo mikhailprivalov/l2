@@ -115,6 +115,9 @@ class Hospitals(models.Model):
         verbose_name="Источник финансирования по умолчанию",
         help_text="Для создания заявки, если этот источник доступен пациенту",
     )
+    request_allow_cito = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Cito")
+    request_allow_dynamic = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Динамика")
+    request_allow_express = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Экспресс")
 
     @staticmethod
     def get_default_hospital() -> Optional['Hospitals']:

@@ -465,6 +465,13 @@ def _save_request_files(direction, decoded_files):
         NapravleniyaFiles(napravleniye=direction, uploaded_file=ContentFile(content, name=name)).save()
 
 
+def _request_mode_allowed(doctor):
+    hospital = getattr(doctor, "hospital", None)
+    if hospital is None:
+        return True, True, True
+    return hospital.request_allow_cito, hospital.request_allow_dynamic, hospital.request_allow_express
+
+
 def _request_fin_source(card, doctor, fin_source_id):
     try:
         pk = int(fin_source_id)
@@ -521,7 +528,10 @@ def create_request(request):
         return status_response(False, file_error)
 
     with transaction.atomic():
-        is_cito = request_fields.get('cito', False)
+        allow_cito, allow_dynamic, allow_express = _request_mode_allowed(request.user.doctorprofile)
+        is_cito = bool(request_fields.get('cito', False)) if allow_cito else False
+        is_dynamic = bool(request_fields.get('isDynamic', False)) if allow_dynamic else False
+        is_express = bool(request_fields.get('isExpress', False)) if allow_express else False
         result = Napravleniya.gen_napravleniya_by_issledovaniya(
             client_id=patient_id,
             diagnos="",
@@ -544,7 +554,8 @@ def create_request(request):
         direction = Napravleniya.objects.get(pk=direction_id)
 
         direction.is_cito = is_cito
-        direction.is_dynamic = request_fields.get('isDynamic', False)
+        direction.is_dynamic = is_dynamic
+        direction.is_express = is_express
         direction.is_request = True
         direction.contrast_amount = request_fields.get('contrastAmount', '')
         direction.dose = request_fields.get('dose', '')
@@ -563,6 +574,8 @@ def create_request(request):
         direction.save(
             update_fields=[
                 'is_cito',
+                'is_dynamic',
+                'is_express',
                 'is_request',
                 'contrast_amount',
                 'dose',
@@ -575,7 +588,6 @@ def create_request(request):
                 'fact_research_time',
                 'type_contrast',
                 'text_contrast',
-                'is_dynamic',
             ]
         )
 
@@ -711,6 +723,7 @@ def _build_request_edit_snapshot(direction, hospital_id=None):
         'dose': direction.dose or '',
         'cito': direction.is_cito,
         'isDynamic': direction.is_dynamic,
+        'isExpress': direction.is_express,
         'contrast': direction.text_contrast or '',
         'contrastAmount': direction.contrast_amount or '',
         'requestCode': direction.request_code or '',
@@ -802,6 +815,7 @@ def get_request_details(request):
         "comment": direction.direction_comment or '',
         "isCito": direction.is_cito,
         "isDynamic": direction.is_dynamic,
+        "isExpress": direction.is_express,
         "hasImage": has_image,
         "images": images,
         "researches": researches,
@@ -878,7 +892,8 @@ def update_request(request):
         old_is_cito = direction.is_cito
         old_research_id = iss.research_id
         old_fin_id = direction.istochnik_f_id
-        is_cito = request_fields.get('cito', False)
+        allow_cito, allow_dynamic, allow_express = _request_mode_allowed(request.user.doctorprofile)
+        is_cito = bool(request_fields.get('cito', False)) if allow_cito else direction.is_cito
 
         if iss.research_id != research_id:
             ParaclinicResult.objects.filter(issledovaniye=iss).exclude(field__group__research_id=research_id).delete()
@@ -886,7 +901,10 @@ def update_request(request):
             iss.save(update_fields=['research'])
 
         direction.is_cito = is_cito
-        direction.is_dynamic = request_fields.get('isDynamic', False)
+        if allow_dynamic:
+            direction.is_dynamic = bool(request_fields.get('isDynamic', False))
+        if allow_express:
+            direction.is_express = bool(request_fields.get('isExpress', False))
         direction.istochnik_f = fin_source
         direction.contrast_amount = request_fields.get('contrastAmount', '')
         direction.dose = request_fields.get('dose', '')
@@ -909,6 +927,7 @@ def update_request(request):
             update_fields=[
                 'is_cito',
                 'is_dynamic',
+                'is_express',
                 'istochnik_f',
                 'contrast_amount',
                 'dose',
@@ -1013,6 +1032,8 @@ def get_request_params(request):
         params["comment"] = direction.direction_comment
     if direction.is_dynamic:
         params["isDynamic"] = direction.is_dynamic
+    if direction.is_express:
+        params["isExpress"] = direction.is_express
     if direction.text_contrast:
         params["textContrast"] = direction.text_contrast
 

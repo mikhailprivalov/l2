@@ -2074,23 +2074,22 @@ def statistic_xls(request):
         coast_research_price = get_research_coast_by_prce(tuple(price_hospitals.keys()))
 
         for coast in coast_research_price:
-            price_hospitals[coast.price_name_id][coast.research_id] = float(coast.coast)
+            price_hospitals[coast.price_name_id][coast.research_id] = reestr_hospital.registry_price_parts(coast)
         row_report = []
         title_hospital = "Больницы"
         last_hospital = "Больницы"
         by_summary_sum = {}
         synonyms = _registry_synonyms_by_hospital(data)
         for i in data:
-            tarif_coast = None
-            coast_price_research = None
+            parts = None
             if i.hospital_id:
                 id_price = hospitals_price.get(i.hospital_id)
                 if id_price:
                     coast_price_research = price_hospitals.get(id_price)
-                if coast_price_research:
-                    tarif_coast = coast_price_research.get(i.research_id)
-            if not tarif_coast:
-                tarif_coast = 0
+                    if coast_price_research:
+                        parts = coast_price_research.get(i.research_id)
+            local_time = reestr_hospital.registry_hospital_clock(i.created_at, i.hospital_time_zone)
+            amounts = reestr_hospital.registry_mode_amounts(parts, i.is_cito, i.is_express, i.is_dynamic, local_time)
             tmp_result = {}
             tmp_result["hospital"] = i.hospital_title
             tmp_result["direction_number"] = i.direction_num
@@ -2107,22 +2106,19 @@ def statistic_xls(request):
             tmp_result["service_synonym"] = _registry_service_synonym(synonyms, i.hospital_id, i.research_id)
             summary_title = i.summary_title or ""
             tmp_result["summary"] = summary_title
-            if summary_title not in by_summary_sum:
-                by_summary_sum[summary_title] = {"count": 1, "coast": tarif_coast}
-            else:
-                by_summary_sum[summary_title]["count"] += 1
-                by_summary_sum[summary_title]["coast"] += tarif_coast
+            reestr_hospital.add_summary_total(by_summary_sum, summary_title, amounts["total"])
             tmp_result["department"] = i.department_title
             tmp_result["doctor_family"] = i.doc_family
             tmp_result["doctor_name"] = i.doc_name
             tmp_result["doctor_patronymic"] = i.doc_patronymic
             tmp_result["fin_source"] = i.fin_source_title or ""
-            tmp_result["tarif_coast"] = tarif_coast
-            tmp_result["tarif_contrast"] = 0
-            tmp_result["tarif_dynamic"] = 0
-            tmp_result["tarif_extension"] = 0
-            tmp_result["tarif_night"] = 0
-            tmp_result["total_summ"] = 0
+            tmp_result["tarif_coast"] = amounts["tarif_coast"]
+            tmp_result["tarif_contrast"] = amounts["tarif_contrast"]
+            tmp_result["tarif_cito"] = amounts["tarif_cito"]
+            tmp_result["tarif_express"] = amounts["tarif_express"]
+            tmp_result["tarif_dynamic"] = amounts["tarif_dynamic"]
+            tmp_result["tarif_night"] = amounts["tarif_night"]
+            tmp_result["total_summ"] = amounts["total"]
             row_report.append(tmp_result.copy())
             last_hospital = i.hospital_title
         if len(hospitals_id) == 1:
@@ -2130,8 +2126,8 @@ def statistic_xls(request):
 
         file_title = iri_to_uri(f"Реестр_{title_hospital.replace(' ', '_')}")
         response['Content-Disposition'] = f'attachment; filename="{file_title}_{date_start_o}_{date_end_o}.xls"'
-        ws = reestr_hospital.reestr_hospital_base(ws, date_start_o, date_end_o, 'Реестр по Клиникам', with_fin_source=True, with_summary=True)
-        ws = reestr_hospital.reestr_hospital_fill_data(ws, row_report, by_summary_sum, with_fin_source=True, with_summary=True)
+        ws = reestr_hospital.reestr_hospital_base(ws, date_start_o, date_end_o, 'Реестр по Клиникам', with_fin_source=True, with_summary=True, with_mode_prices=True)
+        ws = reestr_hospital.reestr_hospital_fill_data(ws, row_report, by_summary_sum, with_fin_source=True, with_summary=True, with_mode_prices=True)
 
     elif tp == "reestr-doctor":
         wb = openpyxl.Workbook()
@@ -2148,7 +2144,6 @@ def statistic_xls(request):
         doctors_prices = {}
         price_doctors = []
         determined_prices = {}
-        by_department_title_sum = {}
 
         for doc_confirmation_id in list(doctors_confirmation_id):
             prices = get_price_doctor(doc_confirmation_id, start_date, end_date)
@@ -2160,24 +2155,27 @@ def statistic_xls(request):
             coast_research_price = get_research_coast_by_prce(tuple(price_doctors))
 
             for coast in coast_research_price:
+                parts = reestr_hospital.registry_price_parts(coast)
                 if not determined_prices.get(coast.price_name_id):
-                    determined_prices[coast.price_name_id] = {coast.research_id: float(coast.coast)}
+                    determined_prices[coast.price_name_id] = {coast.research_id: parts}
                 else:
-                    determined_prices[coast.price_name_id][coast.research_id] = float(coast.coast)
+                    determined_prices[coast.price_name_id][coast.research_id] = parts
 
             row_report = []
             default_hospital = Hospitals.get_default_hospital()
             synonyms = _registry_synonyms_by_hospital(data)
+            by_summary_sum = {}
             for i in data:
-                tarif_coast = None
+                parts = None
+                hospital_prices = doctors_prices.get(i.doc_confirmation_id) or {}
                 if i.hospital_id:
-                    potential_doctor_hospital_prices = doctors_prices.get(i.doc_confirmation_id)
-                    if potential_doctor_hospital_prices.get(i.hospital_id):
-                        tarif_coast = determined_prices[potential_doctor_hospital_prices.get(i.hospital_id)].get(i.research_id)
-                    elif potential_doctor_hospital_prices.get(default_hospital.pk):
-                        tarif_coast = determined_prices[potential_doctor_hospital_prices.get(default_hospital.pk)].get(i.research_id)
-                if not tarif_coast:
-                    tarif_coast = 0
+                    price_id = hospital_prices.get(i.hospital_id)
+                    if not price_id and default_hospital:
+                        price_id = hospital_prices.get(default_hospital.pk)
+                    if price_id:
+                        parts = (determined_prices.get(price_id) or {}).get(i.research_id)
+                local_time = reestr_hospital.registry_hospital_clock(i.created_at, i.hospital_time_zone)
+                amounts = reestr_hospital.registry_mode_amounts(parts, i.is_cito, i.is_express, i.is_dynamic, local_time)
                 tmp_result = {}
                 tmp_result["hospital"] = i.hospital_title
                 tmp_result["direction_number"] = i.direction_num
@@ -2192,22 +2190,20 @@ def statistic_xls(request):
                 tmp_result["service"] = i.research_title
                 tmp_result["service_code"] = i.research_code
                 tmp_result["service_synonym"] = _registry_service_synonym(synonyms, i.hospital_id, i.research_id)
-                if not by_department_title_sum.get(i.department_title):
-                    by_department_title_sum[i.department_title] = {"count": 1, "coast": tarif_coast}
-                else:
-                    by_department_title_sum[i.department_title]["count"] += 1
-                    by_department_title_sum[i.department_title]["coast"] += tarif_coast
-
+                summary_title = i.summary_title or ""
+                tmp_result["summary"] = summary_title
+                reestr_hospital.add_summary_total(by_summary_sum, summary_title, amounts["total"])
                 tmp_result["department"] = i.department_title
                 tmp_result["doctor_family"] = i.doc_family
                 tmp_result["doctor_name"] = i.doc_name
                 tmp_result["doctor_patronymic"] = i.doc_patronymic
-                tmp_result["tarif_coast"] = tarif_coast
-                tmp_result["tarif_contrast"] = 0
-                tmp_result["tarif_dynamic"] = 0
-                tmp_result["tarif_extension"] = 0
-                tmp_result["tarif_night"] = 0
-                tmp_result["total_summ"] = 0
+                tmp_result["tarif_coast"] = amounts["tarif_coast"]
+                tmp_result["tarif_contrast"] = amounts["tarif_contrast"]
+                tmp_result["tarif_cito"] = amounts["tarif_cito"]
+                tmp_result["tarif_express"] = amounts["tarif_express"]
+                tmp_result["tarif_dynamic"] = amounts["tarif_dynamic"]
+                tmp_result["tarif_night"] = amounts["tarif_night"]
+                tmp_result["total_summ"] = amounts["total"]
                 row_report.append(tmp_result.copy())
             title_fio = "Врачи"
             if doctor > 0:
@@ -2215,8 +2211,10 @@ def statistic_xls(request):
                 title_fio = fio_doctor.get_fio()
             file_title = iri_to_uri(f"Реестр_Врач_{title_fio.replace(' ', '_')}")
             response['Content-Disposition'] = f'attachment; filename="{file_title}_{date_start_o}_{date_end_o}.xls"'
-            ws = reestr_hospital.reestr_hospital_base(ws, date_start_o, date_end_o, f'Реестр оказанных услуг ВРАЧ-{title_fio}_{date_start_o}_{date_end_o}')
-            ws = reestr_hospital.reestr_hospital_fill_data(ws, row_report, by_department_title_sum)
+            ws = reestr_hospital.reestr_hospital_base(
+                ws, date_start_o, date_end_o, f'Реестр оказанных услуг ВРАЧ-{title_fio}_{date_start_o}_{date_end_o}', with_summary=True, with_mode_prices=True
+            )
+            ws = reestr_hospital.reestr_hospital_fill_data(ws, row_report, by_summary_sum, with_summary=True, with_mode_prices=True)
 
     elif tp == "statistics-registry-profit":
         response['Content-Disposition'] = str.translate("attachment; filename=\"Реестр_{}-{}.xls\"".format(date_start_o, date_end_o), tr)
