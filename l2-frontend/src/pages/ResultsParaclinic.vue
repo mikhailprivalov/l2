@@ -717,6 +717,14 @@
                   class="btn btn-blue-nb"
                   @click.prevent="print_results(data.direction.pk)"
                 >Печать</a>
+                <a
+                  v-if="forcedResultsTop"
+                  v-tippy
+                  title="docx формат"
+                  href="#"
+                  class="btn btn-blue-nb"
+                  @click.prevent="print_results_docx(data.direction.pk)"
+                ><i class="fa-solid fa-file-word" /></a>
               </template>
               <template v-if="!data.has_microbiology">
                 <a
@@ -3041,6 +3049,9 @@ export default {
     },
     print_results(pk) {
       this.$root.$emit('print:results', [pk]);
+    },
+    print_results_docx(pk) {
+      window.open(`/forms/docx?type=113.01&direction=${pk}&textResult=1`, '_blank');
     },
     print_example(pk) {
       this.$root.$emit('print:example', [pk]);

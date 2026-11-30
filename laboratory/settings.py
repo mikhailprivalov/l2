@@ -356,6 +356,8 @@ SCHEDULE_AGE_LIMIT_LTE = None
 QRCODE_OFFSET_SIZE = {}
 LEFT_QRCODE_OFFSET_SIZE = {}
 PROTOCOL_PLAIN_TEXT = True
+# Писать текстовый результат параклинического протокола в Napravleniya.text_result. Переопределение в laboratory/local_settings.py
+SAVE_PARACLINIC_PROTOCOL_TEXT = False
 SPLIT_PRINT_RESULT = False
 REQUIRED_STATTALON_FIELDS = {}  # {"purpose": "Данные статталона - Цель не указана"}
 RESEARCHES_PK_REQUIRED_STATTALON_FIELDS = {}  # {358: {"purpose": "Данные статталона - Цель не указана"}}

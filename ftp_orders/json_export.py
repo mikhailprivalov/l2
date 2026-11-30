@@ -257,12 +257,14 @@ def build_result_json(direction):
         "pdf": base64.b64encode(pdf_bytes).decode("utf-8"),
         "time_confirmation": _serialize_value(time_confirmation),
         "doctor_fio": (iss.doc_confirmation_fio if iss else "") or "",
+        "text_result": direction.text_result or "",
     }
 
 
 def spool_result_json(direction):
     if not should_spool_result(direction):
         return None
+    direction.refresh_paraclinic_text_result()
     filename = build_filename(_result_source_id(direction), FILE_TYPE_RESULT)
     return spool_json(filename, build_result_json(direction), spool_dir=get_results_spool_dir())
 
