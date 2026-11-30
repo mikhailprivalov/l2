@@ -2970,6 +2970,9 @@ def directions_paraclinic_result(request):
 
         Issledovaniya.objects.filter(parent=iss).exclude(pk__in=h).delete()
 
+        if with_confirm and iss.research.is_paraclinic and iss.napravleniye_id:
+            iss.napravleniye.refresh_paraclinic_text_result()
+
         response["ok"] = True
         response["amd"] = iss.napravleniye.amd_status
         response["amd_number"] = iss.napravleniye.amd_number
@@ -3097,6 +3100,9 @@ def directions_paraclinic_confirm(request):
         if iss.napravleniye:
             iss.napravleniye.send_task_result()
 
+        if iss.research.is_paraclinic and iss.napravleniye_id:
+            iss.napravleniye.refresh_paraclinic_text_result()
+
         response["ok"] = True
         response["amd"] = iss.napravleniye.amd_status
         response["amd_number"] = iss.napravleniye.amd_number
@@ -3172,6 +3178,8 @@ def directions_paraclinic_confirm_reset(request):
                 n.vi_id = None
                 n.is_sent_to_work_place = False
                 n.save(update_fields=['eds_total_signed', 'eds_total_signed_at', 'need_resend_amd', 'vi_id', 'is_sent_to_work_place'])
+                if iss.research.is_paraclinic:
+                    n.refresh_paraclinic_text_result()
             Log(key=pk, type=24, body=json.dumps(predoc), user=request.user.doctorprofile).save()
         else:
             response["message"] = "Сброс подтверждения разрешен в течении %s минут" % (str(SettingManager.get("lab_reset_confirm_time_min")))

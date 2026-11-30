@@ -625,6 +625,7 @@ class Napravleniya(models.Model):
     is_sent_to_work_place = models.BooleanField(null=True, blank=True, default=False, help_text='Отправлен протокол работодателю', db_index=True)
     dcm_study_link_status = models.CharField(max_length=32, blank=True, default='', help_text='Статус привязки DICOM исследования')
     dcm_study_link_message = models.TextField(blank=True, default='', help_text='Сообщение статуса привязки DICOM')
+    text_result = models.TextField(blank=True, default='', help_text='Текстовый результат протокола')
 
     @staticmethod
     def normalize_request_code(value, strict=True):
@@ -642,6 +643,51 @@ class Napravleniya(models.Model):
     @staticmethod
     def normalize_visit_reason(value):
         return str(value or '').strip()[:255]
+
+    @staticmethod
+    def _plain_paraclinic_value(result):
+        import html
+
+        from django.utils.html import strip_tags
+
+        from utils.dates import normalize_date
+
+        field_type = result.get_field_type()
+        if field_type == 1:
+            value = normalize_date(result.value or "")
+        else:
+            value = result.string_value or ""
+        value = html.unescape(strip_tags(re.sub(r"(?i)<br\s*/?>", " ", str(value))))
+        return " ".join(value.split())
+
+    @staticmethod
+    def paraclinic_protocol_text(iss):
+        parts = []
+        for group in directory.ParaclinicInputGroups.objects.filter(research_id=iss.research_id).order_by("order"):
+            results = ParaclinicResult.objects.filter(issledovaniye=iss, field__group=group).select_related("field").order_by("field__order")
+            for result in results:
+                value = Napravleniya._plain_paraclinic_value(result)
+                if not value:
+                    continue
+                title = (result.field.title or "").strip()
+                parts.append(f"{title}: {value}" if title else value)
+        return ". ".join(parts)
+
+    def refresh_paraclinic_text_result(self):
+        from django.conf import settings
+
+        if not getattr(settings, "SAVE_PARACLINIC_PROTOCOL_TEXT", False):
+            return
+        parts = []
+        confirmed = Issledovaniya.objects.filter(napravleniye=self, research__is_paraclinic=True, time_confirmation__isnull=False).select_related("research").order_by("pk")
+        for iss in confirmed:
+            text = self.paraclinic_protocol_text(iss)
+            if text:
+                parts.append(text)
+        text_result = ". ".join(parts)
+        if text_result != (self.text_result or ""):
+            self.text_result = text_result
+            self.save(update_fields=["text_result"])
 
     def sync_confirmed_fields(self, skip_post=False):
         has_confirmed_iss = Issledovaniya.objects.filter(napravleniye=self, time_confirmation__isnull=False).exists()

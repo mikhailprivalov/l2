@@ -59,9 +59,28 @@ def pdf(request):
     return response
 
 
+def _plain_text_docx(text, form_type):
+    response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    doc = Document()
+    for line in str(text).splitlines() or [""]:
+        doc.add_paragraph(line)
+    response['Content-Disposition'] = f'attachment; filename="form-{form_type}.docx"'
+    doc.save(response)
+    return response
+
+
 def docx(request):
-    response = HttpResponse(content_type='application/application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     t = request.GET.get("type")
+    if request.GET.get("textResult") == "1":
+        direction_id = request.GET.get("direction")
+        if direction_id and str(direction_id).isdigit():
+            from directions.models import Napravleniya
+
+            direction = Napravleniya.objects.filter(pk=int(direction_id)).only("text_result").first()
+            text = (direction.text_result or "").strip() if direction else ""
+            if text:
+                return _plain_text_docx(text, t or "113.01")
+    response = HttpResponse(content_type='application/application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     f = import_string('forms.forms' + t[0:3] + '.form_' + t[4:6])
     pdf = f(
         request_data={
