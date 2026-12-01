@@ -2389,6 +2389,8 @@ def organization_data(request):
         "requestAllowCito": hospital.request_allow_cito,
         "requestAllowDynamic": hospital.request_allow_dynamic,
         "requestAllowExpress": hospital.request_allow_express,
+        "pdfConfirmProfile": hospital.pdf_confirm_profile_id,
+        "doctorOptions": _org_pdf_doctor_options(hospital),
         "schemaDocxResultName": os.path.basename(hospital.schema_docx_result_created_direction_hospital.name) if hospital.schema_docx_result_created_direction_hospital else "",
     }
 
@@ -2404,6 +2406,33 @@ def organization_data(request):
         org["isAutotransfer"] = hospital.is_auto_transfer_hl7_file
 
     return JsonResponse({"org": org})
+
+
+def _org_doctor_label(doctor):
+    parts = [doctor.family, doctor.name, doctor.patronymic]
+    if all(parts):
+        return " ".join(part.strip() for part in parts).strip()
+    return (doctor.fio or "").strip()
+
+
+def _org_pdf_doctor_options(hospital):
+    doctors = users.DoctorProfile.objects.filter(hospital=hospital, dismissed=False).order_by("family", "name", "patronymic")
+    options = [{"id": doctor.pk, "label": _org_doctor_label(doctor)} for doctor in doctors]
+    current = hospital.pdf_confirm_profile
+    if current and current.pk not in {row["id"] for row in options}:
+        options.insert(0, {"id": current.pk, "label": _org_doctor_label(current)})
+    return options
+
+
+def _org_pdf_confirm_profile(hospital, profile_id):
+    if not profile_id:
+        return None, None
+    profile = users.DoctorProfile.objects.filter(pk=profile_id, hospital=hospital).first()
+    if not profile:
+        return None, "Профиль не найден"
+    if profile.dismissed and profile.pk != hospital.pdf_confirm_profile_id:
+        return None, "Профиль уволен"
+    return profile, None
 
 
 def _org_schema_docx_name(hospital):
@@ -2513,6 +2542,7 @@ def organization_data_update(request):
         "requestAllowCito": bool,
         "requestAllowDynamic": bool,
         "requestAllowExpress": bool,
+        "pdfConfirmProfile": int,
     }
 
     data = data_parse(
@@ -2542,6 +2572,7 @@ def organization_data_update(request):
             "requestAllowCito": True,
             "requestAllowDynamic": True,
             "requestAllowExpress": True,
+            "pdfConfirmProfile": None,
         },
     )
 
@@ -2577,6 +2608,7 @@ def organization_data_update(request):
     request_allow_cito = bool(data[29])
     request_allow_dynamic = bool(data[30])
     request_allow_express = bool(data[31])
+    pdf_confirm_profile_id = data[32]
 
     if not title:
         return status_response(False, "Название не может быть пустым")
@@ -2605,6 +2637,10 @@ def organization_data_update(request):
             return status_response(False, "Доступ запрещен")
         hospital = Hospitals.objects.get(pk=hospital_pk)
 
+    pdf_confirm_profile, profile_error = _org_pdf_confirm_profile(hospital, pdf_confirm_profile_id)
+    if profile_error:
+        return status_response(False, profile_error)
+
     has_full_ftp_access = SettingManager.l2("ftp") and request.user.doctorprofile.has_group("Конструктор: Настройка всех организаций")
 
     old_data = {
@@ -2628,6 +2664,7 @@ def organization_data_update(request):
         "request_allow_cito": hospital.request_allow_cito,
         "request_allow_dynamic": hospital.request_allow_dynamic,
         "request_allow_express": hospital.request_allow_express,
+        "pdf_confirm_profile_id": hospital.pdf_confirm_profile_id,
         "schema_docx_result": _org_schema_docx_name(hospital),
         **(
             {
@@ -2664,6 +2701,7 @@ def organization_data_update(request):
         "request_allow_cito": request_allow_cito,
         "request_allow_dynamic": request_allow_dynamic,
         "request_allow_express": request_allow_express,
+        "pdf_confirm_profile_id": pdf_confirm_profile.pk if pdf_confirm_profile else None,
         "schema_docx_result": _org_schema_docx_next_name(hospital, schema_docx_result, clear_schema_docx),
         **(
             {
@@ -2703,6 +2741,7 @@ def organization_data_update(request):
     hospital.request_allow_cito = request_allow_cito
     hospital.request_allow_dynamic = request_allow_dynamic
     hospital.request_allow_express = request_allow_express
+    hospital.pdf_confirm_profile = pdf_confirm_profile
     _apply_org_schema_docx(hospital, schema_docx_result, clear_schema_docx)
 
     if has_full_ftp_access:

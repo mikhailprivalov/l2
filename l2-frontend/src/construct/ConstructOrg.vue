@@ -192,6 +192,21 @@
 
         <div class="row f-row">
           <div class="col-xs-12">
+            <div class="org-fin-source">
+              <label class="org-field-label">Профиль в печатной форме</label>
+              <treeselect
+                v-model="pdfConfirmProfile"
+                :multiple="false"
+                :options="doctorOptions"
+                placeholder="Подтвердивший"
+                class="treeselect-wide"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="row f-row">
+          <div class="col-xs-12">
             <label class="org-field-label">Создание заявки</label>
             <div class="org-request-checks">
               <label class="org-top-check">
@@ -432,6 +447,8 @@ import { selectFile } from '@/utils';
       requestAllowCito: true,
       requestAllowDynamic: true,
       requestAllowExpress: true,
+      pdfConfirmProfile: null,
+      doctorOptions: [],
       finSourceOptions: [],
       schemaDocxName: '',
       schemaDocxResult: null,
@@ -477,6 +494,10 @@ export default class ConstructOrg extends Vue {
   requestAllowDynamic: boolean;
 
   requestAllowExpress: boolean;
+
+  pdfConfirmProfile: number | null;
+
+  doctorOptions: Array<{ id: number; label: string }>;
 
   finSourceOptions: Array<{ id: number; label: string }>;
 
@@ -544,6 +565,7 @@ export default class ConstructOrg extends Vue {
       requestAllowCito: this.requestAllowCito,
       requestAllowDynamic: this.requestAllowDynamic,
       requestAllowExpress: this.requestAllowExpress,
+      pdfConfirmProfile: this.pdfConfirmProfile,
       schemaDocxResult: this.schemaDocxResult,
       clearSchemaDocxResult: this.clearSchemaDocxResult,
     });
@@ -588,6 +610,8 @@ export default class ConstructOrg extends Vue {
     this.requestAllowCito = org.requestAllowCito !== false;
     this.requestAllowDynamic = org.requestAllowDynamic !== false;
     this.requestAllowExpress = org.requestAllowExpress !== false;
+    this.doctorOptions = org.doctorOptions || [];
+    this.pdfConfirmProfile = org.pdfConfirmProfile ?? null;
     this.schemaDocxName = org.schemaDocxResultName || '';
     this.schemaDocxResult = null;
     this.clearSchemaDocxResult = false;

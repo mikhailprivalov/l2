@@ -128,9 +128,9 @@ def default_lab_form(fwb, interactive_text_field, pw, direction, styleSheet, dir
                         tmp.append(Paragraph('<font face="FreeSans" size="7">' + get_r(ref) + "</font>", stl))
                         tmp.append(Paragraph('<font face="FreeSans" size="7">' + f_units + "</font>", stl))
 
-                    if iss.doc_confirmation_fio:
-                        if prev_conf != iss.doc_confirmation_fio:
-                            prev_conf = iss.doc_confirmation_fio
+                    if iss.pdf_print_short_fio():
+                        if prev_conf != iss.pdf_print_short_fio():
+                            prev_conf = iss.pdf_print_short_fio()
                             prev_date_conf = ""
                             tmp.append(Paragraph('<font face="FreeSans" size="7">%s</font>' % prev_conf, styleSheet["BodyText"]))
                         else:
@@ -150,8 +150,8 @@ def default_lab_form(fwb, interactive_text_field, pw, direction, styleSheet, dir
                     tmp.append("")
                     tmp.append("")
 
-                    if iss.doc_confirmation_fio:
-                        tmp.append(Paragraph('<font face="FreeSansBold" size="7">%s</font>' % iss.doc_confirmation_fio, styleSheet["BodyText"]))
+                    if iss.pdf_print_short_fio():
+                        tmp.append(Paragraph('<font face="FreeSansBold" size="7">%s</font>' % iss.pdf_print_short_fio(), styleSheet["BodyText"]))
                         tmp.append(
                             Paragraph(
                                 '<font face="FreeSansBold" size="7">%s</font>'
@@ -190,9 +190,9 @@ def default_lab_form(fwb, interactive_text_field, pw, direction, styleSheet, dir
                     tmp.append("")
                     tmp.append("")
 
-                if iss.doc_confirmation_fio:
-                    if prev_conf != iss.doc_confirmation_fio:
-                        prev_conf = iss.doc_confirmation_fio
+                if iss.pdf_print_short_fio():
+                    if prev_conf != iss.pdf_print_short_fio():
+                        prev_conf = iss.pdf_print_short_fio()
                         prev_date_conf = ""
                         tmp.append(Paragraph('<font face="FreeSans" size="7">%s</font>' % prev_conf, styleSheet["BodyText"]))
                     else:
@@ -299,7 +299,7 @@ def default_lab_form(fwb, interactive_text_field, pw, direction, styleSheet, dir
                         styleSheet["BodyText"],
                     ),
                     Paragraph('<font face="FreeSans" size="8">%s</font>' % ("Не подтверждено" if not iss.time_confirmation else strdate(iss.time_confirmation)), styleSheet["BodyText"]),
-                    Paragraph('<font face="FreeSans" size="8">%s</font>' % (iss.doc_confirmation_fio or "Не подтверждено"), styleSheet["BodyText"]),
+                    Paragraph('<font face="FreeSans" size="8">%s</font>' % (iss.pdf_print_short_fio() or "Не подтверждено"), styleSheet["BodyText"]),
                 ]
                 data.append(tmp)
 
@@ -487,8 +487,9 @@ def default_lab_form(fwb, interactive_text_field, pw, direction, styleSheet, dir
             t.setStyle(style_t)
             fwb.append(t)
     last_iss = iss_list[0]
-    if last_iss.doc_confirmation.get_signature_stamp_pdf():
-        file_jpg = last_iss.doc_confirmation.get_signature_stamp_pdf()
+    print_doctor = last_iss.pdf_print_doctor() or last_iss.doc_confirmation
+    if print_doctor and print_doctor.get_signature_stamp_pdf():
+        file_jpg = print_doctor.get_signature_stamp_pdf()
         img = ""
         if file_jpg:
             img = Image(
@@ -800,7 +801,7 @@ def lab_form_1(fwb, interactive_text_field, pw, direction, styleSheet, directory
 
     tmp = [
         Paragraph(f"Дата, время выполнения: {strdate(iss.time_confirmation, short_year=False)} {strtime(iss.time_confirmation)[0:5]}{laboratory_analyzer}", styleLeft),
-        Paragraph(f"Исследования выполнены: {iss.doc_confirmation_fio} (Врач клинической лабораторной диагностики)", styleLeft),
+        Paragraph(f"Исследования выполнены: {iss.pdf_print_short_fio()} (Врач клинической лабораторной диагностики)", styleLeft),
     ]
 
     data.append(tmp)

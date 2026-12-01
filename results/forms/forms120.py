@@ -196,13 +196,14 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
 
     moscow_dt = iss.time_confirmation.astimezone(pytz.timezone('Europe/Moscow')).strftime("%d.%m.%Y - %H:%M:%S") if iss.time_confirmation else "XX:XX:XX:XX:XX"
     objs.append(Paragraph(f"{moscow_dt} (МСК)", style))
-    if iss.doc_confirmation:
-        objs.append(Paragraph(f"Врач-рентгенолог: {iss.doc_confirmation.get_full_fio()}", styleJustifiedDoctor))
+    print_doctor = iss.pdf_print_doctor()
+    if print_doctor:
+        objs.append(Paragraph(f"Врач-рентгенолог: {print_doctor.get_full_fio()}", styleJustifiedDoctor))
     else:
         objs.append(Paragraph("Врач-рентгенолог: Образец-Доктор", styleJustifiedDoctor))
     has_any_signature = kwargs.get('has_any_signature', False)
     if not has_any_signature:
-        tbl = gen_table(iss.doc_confirmation)
+        tbl = gen_table(print_doctor)
         objs.append(Spacer(1, 3 * mm))
         objs.append(tbl)
 

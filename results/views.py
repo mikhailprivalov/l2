@@ -383,7 +383,15 @@ def result_print(request):
                     'issledovaniya_set',
                     queryset=(
                         Issledovaniya.objects.filter(Q(time_save__isnull=False) | Q(time_confirmation__isnull=False)).select_related(
-                            'research', 'doc_confirmation', 'doc_confirmation__podrazdeleniye'
+                            'research',
+                            'doc_confirmation',
+                            'doc_confirmation__podrazdeleniye',
+                            'doc_confirmation__position',
+                            'doc_confirmation__specialities',
+                            'doc_confirmation__hospital',
+                            'doc_confirmation__hospital__pdf_confirm_profile',
+                            'doc_confirmation__hospital__pdf_confirm_profile__position',
+                            'doc_confirmation__hospital__pdf_confirm_profile__specialities',
                         )
                     ),
                 )
@@ -773,7 +781,7 @@ def result_print(request):
                         fwb.append(Paragraph("{}".format(s_napr), style))
                     fwb = procedural_text_for_result(iss.napravleniye, fwb, napr_child)
                     if iss.research.has_own_form_result:
-                        fwb.append(Paragraph(f"Исполнитель: {format(iss.doc_confirmation.get_full_fio())}", styleBold))
+                        fwb.append(Paragraph(f"Исполнитель: {format(iss.pdf_print_full_fio())}", styleBold))
 
                 fwb.append(Spacer(1, 3 * mm))
                 if not hosp and not iss.research.is_slave_hospital and not iss.research.has_own_form_result and not iss.research.is_form:
@@ -789,11 +797,12 @@ def result_print(request):
 
                 if not iss.research.has_own_form_result and not iss.research.is_form and not iss.research.is_aux and not iss.research.is_expertise:
                     if iss.doc_confirmation and (iss.doc_confirmation.podrazdeleniye.vaccine or iss.research.is_monitoring):
-                        fwb.append(Paragraph("Исполнитель: {}".format(iss.doc_confirmation.get_full_fio()), styleBold))
+                        fwb.append(Paragraph("Исполнитель: {}".format(iss.pdf_print_full_fio()), styleBold))
                     else:
                         if iss.doc_confirmation:
-                            doc_execute = "фельдшер" if request.user.is_authenticated and iss.doc_confirmation.has_group("Фельдшер") else "врач"
-                            fwb.append(Paragraph("Исполнитель: {} {}".format(doc_execute, iss.doc_confirmation.get_full_fio()), styleBold))
+                            print_doctor = iss.pdf_print_doctor()
+                            doc_execute = "фельдшер" if request.user.is_authenticated and print_doctor.user_id and print_doctor.has_group("Фельдшер") else "врач"
+                            fwb.append(Paragraph("Исполнитель: {} {}".format(doc_execute, print_doctor.get_full_fio()), styleBold))
                         else:
                             fwb.append(
                                 Paragraph("Исполнитель: {}, {}".format(iss.doc_confirmation_string, iss.napravleniye.hospital.short_title or iss.napravleniye.hospital.title), styleBold)
@@ -971,7 +980,12 @@ def draw_obj(c: canvas.Canvas, obj: int, i: int, doctorprofile):
     else:
         maxdate = ""
 
-    last_iss = napr.issledovaniya_set.filter(time_confirmation__isnull=False).order_by("-time_confirmation").first()
+    last_iss = (
+        napr.issledovaniya_set.filter(time_confirmation__isnull=False)
+        .select_related("doc_confirmation", "doc_confirmation__hospital", "doc_confirmation__hospital__pdf_confirm_profile")
+        .order_by("-time_confirmation")
+        .first()
+    )
 
     c.setFont('FreeSans', 10)
     c.drawCentredString(w / 4 + s, h - 18, SettingManager.get("org_title"))
@@ -993,16 +1007,16 @@ def draw_obj(c: canvas.Canvas, obj: int, i: int, doctorprofile):
     c.drawCentredString(w / 4 + s, h - 64, "Пол: " + napr.client.sex)
     c.drawRightString(s + w / 2 - paddingx, h - 64, napr.client.age_s(direction=napr) + " " + "(д.р. " + str(dateformat.format(napr.client.bd(), settings.DATE_FORMAT)) + ")")
     if last_iss and last_iss.doc_confirmation:
+        print_doctor = last_iss.pdf_print_doctor()
+        if print_doctor and print_doctor.pk != last_iss.doc_confirmation_id:
+            shown_fio = print_doctor.get_fio()
+        else:
+            fio_parts = last_iss.doc_confirmation_fio.split(" ")
+            shown_fio = fio_parts[0] + " " + fio_parts[1][0] + "." + fio_parts[2][0] + "."
         c.drawString(
             s + paddingx,
             18,
-            "Врач (лаборант): "
-            + last_iss.doc_confirmation_fio.split(" ")[0]
-            + " "
-            + last_iss.doc_confirmation_fio.split(" ")[1][0]
-            + "."
-            + last_iss.doc_confirmation_fio.split(" ")[2][0]
-            + ".   ____________________   (подпись)",
+            "Врач (лаборант): " + shown_fio + "   ____________________   (подпись)",
         )
     else:
         c.drawString(s + paddingx, 18, "Результат не подтвержден")

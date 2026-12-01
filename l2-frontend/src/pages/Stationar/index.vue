@@ -158,6 +158,7 @@
           >
             <div>
               <a
+                v-if="is_stationar_doctor"
                 v-tippy
                 href="#"
                 :title="change_department ? 'Отмена' : 'Сменить отделение'"
@@ -687,7 +688,7 @@
               Сохранить
             </button>
             <button
-              v-if="!row.confirmed && !row.forbidden_edit"
+              v-if="!row.confirmed && !row.forbidden_edit && can_confirm_stationar"
               class="btn btn-blue-nb"
               :disabled="!r(row)"
               @click="save_and_confirm(row)"
@@ -1229,6 +1230,13 @@ export default {
         }
       }
       return false;
+    },
+    is_stationar_doctor() {
+      return (this.$store.getters.user_data.groups || []).includes('Врач стационара');
+    },
+    can_confirm_stationar() {
+      const groups = this.$store.getters.user_data.groups || [];
+      return groups.includes('Врач стационара') || groups.includes('t, ad, p');
     },
     can_add_tadp() {
       for (const g of this.$store.getters.user_data.groups || []) {

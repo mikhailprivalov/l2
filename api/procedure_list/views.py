@@ -21,7 +21,7 @@ TIMES = [f"{x:02d}:00" for x in range(24)]
 
 
 @login_required
-@group_required("Врач стационара", "t, ad, p")
+@group_required("Врач стационара", "Оператор стационара", "t, ad, p")
 def get_procedure_by_dir(request):
     request_data = json.loads(request.body)
     dates = set()

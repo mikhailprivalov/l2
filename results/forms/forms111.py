@@ -752,7 +752,7 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
                 style,
             ),
             Paragraph(
-                f"{iss.doc_confirmation.get_fio()}",
+                f"{iss.pdf_print_doctor().get_fio()}",
                 styleCenter,
             ),
         ],

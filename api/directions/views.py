@@ -1765,7 +1765,7 @@ def _input_template_options(raw):
     return []
 
 
-@group_required("Врач параклиники", "Врач консультаций", "Врач стационара", "t, ad, p", "Заполнение мониторингов", "Свидетельство о смерти-доступ")
+@group_required("Врач параклиники", "Врач консультаций", "Врач стационара", "Оператор стационара", "t, ad, p", "Заполнение мониторингов", "Свидетельство о смерти-доступ")
 def directions_paraclinic_form(request):
     TADP = SettingManager.get("tadp", default='Температура', default_type='s')
     response = {"ok": False, "message": ""}
@@ -2411,7 +2411,7 @@ def get_default_for_field(field_type, default_value=None):
     return ''
 
 
-@group_required("Врач параклиники", "Врач консультаций", "Врач стационара", "t, ad, p")
+@group_required("Врач параклиники", "Врач консультаций", "Врач стационара", "Оператор стационара", "t, ad, p")
 def directions_anesthesia_result(request):
     response = {"ok": False, "message": ""}
     rb = json.loads(request.body)
@@ -2424,7 +2424,7 @@ def directions_anesthesia_result(request):
     return JsonResponse(response)
 
 
-@group_required("Врач параклиники", "Врач консультаций", "Врач стационара", "t, ad, p")
+@group_required("Врач параклиники", "Врач консультаций", "Врач стационара", "Оператор стационара", "t, ad, p")
 def directions_anesthesia_load(request):
     rb = json.loads(request.body)
     research_data = rb.get("research_data", '')
@@ -2499,7 +2499,34 @@ def _load_paraclinic_result_request_body(request):
     return json.loads(request.body), {}
 
 
-@group_required("Вспомогательные документы", "Врач параклиники", "Врач консультаций", "Врач стационара", "t, ad, p", "Заполнение мониторингов", "Свидетельство о смерти-доступ")
+_DESCRIPTIVE_CONFIRM_GROUPS = (
+    "Врач стационара",
+    "Врач параклиники",
+    "Врач консультаций",
+    "Заполнение мониторингов",
+    "Свидетельство о смерти-доступ",
+    "Вспомогательные документы",
+)
+
+
+def _user_can_confirm_descriptive_result(user, groups, is_tadp):
+    if user.is_superuser:
+        return True
+    if any(name in groups for name in _DESCRIPTIVE_CONFIRM_GROUPS):
+        return True
+    return bool(is_tadp and "t, ad, p" in groups)
+
+
+@group_required(
+    "Вспомогательные документы",
+    "Врач параклиники",
+    "Врач консультаций",
+    "Врач стационара",
+    "Оператор стационара",
+    "t, ad, p",
+    "Заполнение мониторингов",
+    "Свидетельство о смерти-доступ",
+)
 def directions_paraclinic_result(request):
     TADP = SettingManager.get("tadp", default='Температура', default_type='s')
     response = {
@@ -2559,6 +2586,9 @@ def directions_paraclinic_result(request):
 
         if not iss.research.is_expertise and (forbidden_edit_dir(iss.napravleniye_id) or (more_forbidden and not tadp)):
             response["message"] = "Редактирование запрещено"
+            return JsonResponse(response)
+        if with_confirm and not _user_can_confirm_descriptive_result(request.user, g, tadp):
+            response["message"] = "Подтверждение запрещено"
             return JsonResponse(response)
         parent_child_data = rb.get('parent_child_data', None)
         slave_reserch = HospitalService.objects.filter(slave_research=iss.research).first()

@@ -164,9 +164,9 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
     for i in result:
         data[i["title"]] = i["value"]
 
-    data["Заполнил"] = iss.doc_confirmation.get_full_fio() if iss.doc_confirmation else ""
+    data["Заполнил"] = iss.pdf_print_full_fio() if iss.doc_confirmation else ""
 
-    data["Должность"] = iss.doc_position if iss.doc_confirmation else ""
+    data["Должность"] = iss.pdf_print_position() if iss.doc_confirmation else ""
 
     if not data.get("Проверил", None):
         data["Проверил"] = ""

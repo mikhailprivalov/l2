@@ -118,6 +118,16 @@ class Hospitals(models.Model):
     request_allow_cito = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Cito")
     request_allow_dynamic = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Динамика")
     request_allow_express = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Экспресс")
+    pdf_confirm_profile = models.ForeignKey(
+        "users.DoctorProfile",
+        blank=True,
+        null=True,
+        default=None,
+        on_delete=models.SET_NULL,
+        related_name="hospitals_pdf_confirm",
+        verbose_name="Профиль в печатной форме",
+        help_text="Если указан, PDF результата печатает этого врача вместо подтвердившего",
+    )
 
     @staticmethod
     def get_default_hospital() -> Optional['Hospitals']:

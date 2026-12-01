@@ -52,8 +52,13 @@ def form_01(direction, iss: Issledovaniya, fwb, doc, leftnone, user=None, **kwar
     fwb.append(Spacer(1, 3 * mm))
     fwb.append(Paragraph(f"ЗАКЛЮЧЕНИЕ № {direction.pk} {history_num} ", styleCenterBold))
     fwb.append(Paragraph("медицинского специалиста соответствующего профиля", styleCenterBold))
-    doc_profile = iss.doc_confirmation.specialities.title
-    doc_fio = iss.doc_confirmation.get_full_fio()
+    print_doctor = iss.pdf_print_doctor()
+    if print_doctor and print_doctor.pk != iss.doc_confirmation_id:
+        doc_profile = print_doctor.specialities.title if print_doctor.specialities_id else ""
+        doc_fio = print_doctor.get_full_fio()
+    else:
+        doc_profile = iss.doc_confirmation.specialities.title
+        doc_fio = iss.doc_confirmation.get_full_fio()
     fwb.append(Paragraph(f"{doc_profile} {doc_fio}", styleCenterBold))
 
     open_bold_tag = '<font face ="PTAstraSerifBold">'
@@ -178,7 +183,7 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
         [
             Paragraph("Лечащий врач", styleT),
             Paragraph("___________________", styleT),
-            Paragraph(f"{iss.doc_confirmation.get_full_fio()}", styleT),
+            Paragraph(f"{iss.pdf_print_full_fio()}", styleT),
         ],
     ]
 
@@ -292,7 +297,7 @@ def form_03(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
         [
             Paragraph("Лечащий врач", styleT),
             Paragraph("___________________", styleT),
-            Paragraph(f"{iss.doc_confirmation.get_full_fio()}", styleT),
+            Paragraph(f"{iss.pdf_print_full_fio()}", styleT),
         ],
         [
             Paragraph(f"{date_protocol} ", styleT),
