@@ -603,6 +603,7 @@ const router = new Router({
         title: 'Стационар',
         groups: [
           'Врач стационара',
+          'Оператор стационара',
           't, ad, p',
         ],
         module: 'l2_hosp',

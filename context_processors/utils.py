@@ -141,7 +141,7 @@ def menu(request):
                     "access": ['Врач параклиники', 'Врач консультаций'],
                     "module": "l2_case",
                 },
-                {"url": '/ui/stationar', "title": "Стационар", "nt": False, "access": ["Врач стационара", "t, ad, p"], "module": "l2_hosp"},
+                {"url": '/ui/stationar', "title": "Стационар", "nt": False, "access": ["Врач стационара", "Оператор стационара", "t, ad, p"], "module": "l2_hosp"},
                 {
                     "url": '/ui/plan-operations',
                     "title": "План операций",

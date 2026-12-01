@@ -28,7 +28,7 @@ from utils.xh import get_hospitals_podrazdeleniya
 
 
 @login_required
-@group_required("Врач стационара", "t, ad, p")
+@group_required("Врач стационара", "Оператор стационара", "t, ad, p")
 def load(request):
     data = json.loads(request.body)
     pk = int(data["pk"])
@@ -47,6 +47,8 @@ def load(request):
         if direction.cancel:
             result["message"] = "Направление было отменено"
         forbidden_edit = forbidden_edit_dir(direction.pk)
+        user_groups = [str(x) for x in request.user.groups.all()]
+        can_edit_stationar = "Врач стационара" in user_groups or "Оператор стационара" in user_groups
         child_issledovaniye, child_research_title, child_direction = '', '', ''
         for iss in tree_direction:
             if i.pk == iss['parent_iss']:
@@ -67,7 +69,7 @@ def load(request):
             "child_research_title": child_research_title if child_research_title else '-1',
             "iss_title": i.research.title,
             "research_id": i.research_id,
-            "forbidden_edit": forbidden_edit or "Врач стационара" not in [str(x) for x in request.user.groups.all()],
+            "forbidden_edit": forbidden_edit or not can_edit_stationar,
             "soft_forbidden": not forbidden_edit,
             "patient": {
                 "fio_age": card.individual.fio(full=True),
@@ -99,7 +101,7 @@ def load(request):
 
 
 @login_required
-@group_required("Врач стационара", "t, ad, p")
+@group_required("Врач стационара", "Оператор стационара", "t, ad, p")
 def counts(request):
     data = json.loads(request.body)
     pk = int(data["direction"])
@@ -133,7 +135,7 @@ def counts(request):
 
 
 @login_required
-@group_required("Врач стационара", "t, ad, p")
+@group_required("Врач стационара", "Оператор стационара", "t, ad, p")
 def hosp_services_by_type(request):
     data = json.loads(request.body)
     base_direction_pk = int(data["direction"] or 0)
@@ -164,14 +166,15 @@ def hosp_services_by_type(request):
 
 
 @login_required
-@group_required("Врач стационара", "t, ad, p")
+@group_required("Врач стационара", "Оператор стационара", "t, ad, p")
 def make_service(request):
     data = json.loads(request.body)
     main_direction = Napravleniya.objects.get(pk=data["main_direction"])
     parent_iss = Issledovaniya.objects.filter(napravleniye=main_direction, research__is_hospital=True).first()
     service = HospitalService.objects.get(pk=data["service"])
     TADP = SettingManager.get("tadp", default='Температура', default_type='s')
-    if "Врач стационара" not in [str(x) for x in request.user.groups.all()] and TADP not in service.slave_research.title:
+    user_groups = [str(x) for x in request.user.groups.all()]
+    if "Врач стационара" not in user_groups and "Оператор стационара" not in user_groups and TADP not in service.slave_research.title:
         return JsonResponse({"pk": None})
     result = Napravleniya.gen_napravleniya_by_issledovaniya(
         main_direction.client_id,
@@ -328,7 +331,7 @@ def change_department(request):
 
 
 @login_required
-@group_required("Врач стационара")
+@group_required("Врач стационара", "Оператор стационара")
 def aggregate_assignments(request):
     request_data = json.loads(request.body)
     direction_id = request_data["direction_id"]

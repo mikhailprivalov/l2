@@ -2837,6 +2837,38 @@ class Issledovaniya(models.Model):
             return self.doc_confirmation.position.title
         return ''
 
+    def pdf_print_doctor(self):
+        doctor = self.doc_confirmation
+        if not doctor or not doctor.hospital_id:
+            return doctor
+        profile_id = doctor.hospital.pdf_confirm_profile_id
+        if not profile_id or profile_id == doctor.pk:
+            return doctor
+        return doctor.hospital.pdf_confirm_profile
+
+    def _pdf_uses_hospital_profile(self, doctor):
+        return bool(doctor and self.doc_confirmation_id and doctor.pk != self.doc_confirmation_id)
+
+    def pdf_print_full_fio(self):
+        doctor = self.pdf_print_doctor()
+        if self._pdf_uses_hospital_profile(doctor):
+            return doctor.get_full_fio()
+        if self.doc_confirmation:
+            return self.doc_confirmation.get_full_fio()
+        return ''
+
+    def pdf_print_short_fio(self):
+        doctor = self.pdf_print_doctor()
+        if self._pdf_uses_hospital_profile(doctor):
+            return doctor.get_fio()
+        return self.doc_confirmation_fio
+
+    def pdf_print_position(self):
+        doctor = self.pdf_print_doctor()
+        if self._pdf_uses_hospital_profile(doctor):
+            return doctor.position.title if doctor.position_id else ''
+        return self.doc_position
+
     def gen_after_confirm(self, user: User, hospital_department_override=-1):
         if not self.time_confirmation or not self.gen_direction_with_research_after_confirm:
             return

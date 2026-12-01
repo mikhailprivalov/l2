@@ -383,7 +383,9 @@ def form_02(direction, iss: Issledovaniya, fwb, doc, leftnone, user=None, **kwar
 
     has_any_signature = kwargs.get('has_any_signature', False)
 
-    tbl = gen_table("Врач-патологоанатом", iss.doc_confirmation_fio, styleT, iss.doc_confirmation, has_any_signature=has_any_signature)
+    print_doctor = iss.pdf_print_doctor()
+    printed_fio = print_doctor.get_fio() if print_doctor and iss.doc_confirmation_id and print_doctor.pk != iss.doc_confirmation_id else iss.doc_confirmation_fio
+    tbl = gen_table("Врач-патологоанатом", printed_fio, styleT, print_doctor or iss.doc_confirmation, has_any_signature=has_any_signature)
     fwb.append(tbl)
     fwb.append(Spacer(1, 7 * mm))
     tbl = gen_table("Врач-специалист, <br/>осуществляющий консультирование", data["Врач-консультант"], styleT, has_any_signature=has_any_signature)

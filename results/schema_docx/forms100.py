@@ -278,7 +278,7 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
             "license_data": iss.doc_confirmation.hospital.license_data if iss.doc_confirmation else "",
             "direction_pk": direction.pk,
         }
-        context = {**meta_info, **result_data, "stamp_doctor": stamp_doctor_value(doc, direction, iss.doc_confirmation)}
+        context = {**meta_info, **result_data, "stamp_doctor": stamp_doctor_value(doc, direction, iss.pdf_print_doctor())}
         doc.render(context)
         dir_param = SettingManager.get("dir_param", default='/tmp', default_type='s')
         today = datetime.datetime.now()
@@ -379,7 +379,7 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
             "hosp_confirmation": iss.doc_confirmation.hospital.title if iss.doc_confirmation else "",
             "license_data": iss.doc_confirmation.hospital.license_data if iss.doc_confirmation else "",
             "direction_pk": direction.pk,
-            "doc_confirm": iss.doc_confirmation.get_full_fio(),
+            "doc_confirm": (iss.pdf_print_doctor() or iss.doc_confirmation).get_full_fio(),
             "time_confirm": iss.time_confirmation.astimezone(pytz.timezone('Europe/Moscow')).strftime("%d.%m.%Y - %H:%M:%S") if iss.time_confirmation else "XX:XX:XX:XX:XX",
             "rt_laborant": laborant,
             "reason_visit": reason_visit,
@@ -399,7 +399,7 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
         context = {
             **meta_info,
             **result_data,
-            "stamp_doctor": stamp_doctor_value(doc, direction, iss.doc_confirmation),
+            "stamp_doctor": stamp_doctor_value(doc, direction, iss.pdf_print_doctor() or iss.doc_confirmation),
         }
 
         if qr_code_link:
