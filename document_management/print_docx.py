@@ -7,7 +7,12 @@ from io import BytesIO
 from urllib.parse import quote
 
 from django.http import HttpResponse
+from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Mm, Pt
 from docxtpl import DocxTemplate
+from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -18,6 +23,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from appconf.manager import SettingManager
 from document_management.models import DocumentManagerLog, Documents
+from document_management.print_fields import curator_names_for_print, curator_print_key, doctor_short_fio, field_print_key, monitoring_period_text, signature_stamp_lines
 from employees.models import EmployeePosition
 from laboratory.settings import COMMAND_DOCX_2_PDF, FONTS_FOLDER
 from results.schema_docx.forms100 import transform_value
@@ -137,43 +143,249 @@ def ru_date(value, days=0, months=0):
     return f"«{shifted.day:02d}» {_MONTHS_GENITIVE[shifted.month]} {shifted.year}"
 
 
+def _printed_field_value(field_type, value):
+    if field_type in (MENTEE_FIELD_TYPE, MENTOR_FIELD_TYPE):
+        fio, position, department = _person_print_values(value)
+        return fio, (fio, position, department)
+    if field_type in (1, 34):
+        return transform_value(value, field_type) or "", None
+    return value, None
+
+
 def _context_for_iss(iss_pk):
     context = {}
     if not iss_pk:
         return context
     for row in get_paraclinic_result_by_iss(iss_pk):
-        key = (row.attached or "").strip()
-        if not key:
-            continue
         try:
             field_type = int(row.field_type)
         except (TypeError, ValueError):
             field_type = None
         value = row.field_value if row.field_value is not None else ""
-        if field_type in (MENTEE_FIELD_TYPE, MENTOR_FIELD_TYPE):
-            fio, position, department = _person_print_values(value)
+        printed, person = _printed_field_value(field_type, value)
+        text = "" if printed is None else str(printed).strip()
+        name = field_print_key(getattr(row, "group_title", ""), getattr(row, "field_title", ""))
+        if name:
+            context[name] = text
+        key = (row.attached or "").strip()
+        if not key:
+            continue
+        if person:
+            fio, position, department = person
             context[key] = fio
             context[f"{key}_fio"] = fio
             context[f"{key}_dolzhnost"] = position
             context[f"{key}_podrazdelenie"] = department
             continue
-        if field_type in (1, 34):
-            value = transform_value(value, field_type) or ""
-        context[key] = value
+        context[key] = printed
     return context
 
 
-def _render_docx_bytes(document):
+def _document_iss(document):
     from directions.models import Issledovaniya
 
-    iss = Issledovaniya.objects.filter(document=document).order_by("pk").only("pk").first()
+    if not document:
+        return None
+    return Issledovaniya.objects.filter(document=document).select_related("research").order_by("pk").first()
+
+
+def _parent_iss(document):
+    if not document or not document.parent_document_id:
+        return None
+    from directions.models import Issledovaniya
+
+    return Issledovaniya.objects.filter(document_id=document.parent_document_id).select_related("research").order_by("pk").first()
+
+
+def _period_monitoring(iss_pk):
+    from directions.models import MonitoringResult
+
+    if not iss_pk:
+        return None
+    rows = list(MonitoringResult.objects.filter(issledovaniye_id=iss_pk).select_related("hospital").order_by("pk")[:50])
+    for row in rows:
+        if row.hospital_id or row.period_param_year or row.period_param_quarter or row.period_param_month:
+            return row
+    return rows[0] if rows else None
+
+
+def _hospital_title(monitoring):
+    hospital = monitoring.hospital if monitoring and monitoring.hospital_id else None
+    if not hospital:
+        return ""
+    title = (hospital.title or "").strip()
+    if title:
+        return title
+    return (getattr(hospital, "short_title", None) or "").strip()
+
+
+def _form_title(document, iss):
+    if iss and iss.research_id and (iss.research.title or "").strip():
+        return iss.research.title.strip()
+    if document and document.type_document_id and document.type_document and (document.type_document.title or "").strip():
+        return document.type_document.title.strip()
+    return ""
+
+
+def _approved_curator_names(iss_pk):
+    from directions.models import ParaclinicResultIndicator
+
+    if not iss_pk:
+        return {}
+    rows = ParaclinicResultIndicator.objects.filter(issledovaniye_id=iss_pk, approved=True).select_related("doctor_profile", "field", "field__group").order_by("pk")
+    names = {}
+    for row in rows:
+        doctor = row.doctor_profile
+        group_title = ""
+        if row.field_id and row.field and row.field.group_id and row.field.group:
+            group_title = row.field.group.title or ""
+        key = curator_print_key(group_title)
+        if not doctor or not key:
+            continue
+        fio = doctor_short_fio(doctor.family, doctor.name, doctor.patronymic)
+        if fio:
+            names[key] = fio
+    return names
+
+
+def _document_print_context(document, iss):
+    parent_iss = _parent_iss(document)
+    monitoring = _period_monitoring(iss.pk if iss else None)
+    if not monitoring and parent_iss:
+        monitoring = _period_monitoring(parent_iss.pk)
+    parent_names = _approved_curator_names(parent_iss.pk) if parent_iss else {}
+    is_journal_copy = bool(document and getattr(document, "approval_journal_copy", False))
+    context = curator_names_for_print(is_journal_copy, parent_names)
+    context["org"] = _hospital_title(monitoring)
+    context["period"] = monitoring_period_text(monitoring)
+    context["form_title"] = _form_title(document, iss)
+    return context
+
+
+def _format_sign_moment(value):
+    if not value:
+        return ""
+    from django.utils import timezone
+
+    if timezone.is_aware(value):
+        value = timezone.localtime(value)
+    return value.strftime("%d.%m.%Y %H:%M")
+
+
+def _certificate_stamp_parts(certificate):
+    if not certificate:
+        return "", "", "", ""
+    thumbprint = (certificate.thumbprint or "").strip()
+    valid_from = certificate.valid_from.strftime("%d.%m.%Y") if certificate.valid_from else ""
+    valid_to = certificate.valid_to.strftime("%d.%m.%Y") if certificate.valid_to else ""
+    return (certificate.owner or "").strip(), thumbprint, valid_from, valid_to
+
+
+def _stamp_lines(signed_at, certificate, doctor):
+    owner, thumbprint, valid_from, valid_to = _certificate_stamp_parts(certificate)
+    if not owner and doctor:
+        owner = doctor_short_fio(doctor.family, doctor.name, doctor.patronymic)
+    return signature_stamp_lines(owner, _format_sign_moment(signed_at), thumbprint, valid_from, valid_to)
+
+
+def _document_stamps(document):
+    if not document:
+        return []
+    from document_management.models import DocumentApprovalSign, DocumentEmployeeSign
+
+    stamps = []
+    if getattr(document, "approval_journal_copy", False) and document.parent_document_id:
+        sign = DocumentApprovalSign.objects.filter(document_id=document.parent_document_id).select_related("doctor", "sign_certificate").first()
+        if sign:
+            stamps.append(_stamp_lines(sign.signed_at, sign.sign_certificate if sign.sign_certificate_id else None, sign.doctor))
+    rows = DocumentEmployeeSign.objects.filter(document_id=document.pk, signed_at__isnull=False).select_related("employee", "sign_certificate").order_by("signed_at", "pk")
+    for row in rows:
+        stamps.append(_stamp_lines(row.signed_at, row.sign_certificate if row.sign_certificate_id else None, row.employee))
+    return [lines for lines in stamps if lines]
+
+
+def _set_run_font(run, bold):
+    run.bold = bold
+    run.font.size = Pt(8)
+    run.font.name = "Times New Roman"
+    r_pr = run._element.get_or_add_rPr()
+    r_fonts = r_pr.find(qn("w:rFonts"))
+    if r_fonts is None:
+        r_fonts = OxmlElement("w:rFonts")
+        r_pr.append(r_fonts)
+    for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
+        r_fonts.set(qn(attr), "Times New Roman")
+
+
+def _set_cell_border(cell):
+    tc_pr = cell._tc.get_or_add_tcPr()
+    borders = OxmlElement("w:tcBorders")
+    for edge in ("top", "left", "bottom", "right"):
+        element = OxmlElement(f"w:{edge}")
+        element.set(qn("w:val"), "single")
+        element.set(qn("w:sz"), "8")
+        element.set(qn("w:space"), "0")
+        element.set(qn("w:color"), "000000")
+        borders.append(element)
+    tc_pr.append(borders)
+
+
+def _set_table_width(table, width_mm):
+    width = int(width_mm * 1440 / 25.4)
+    tbl_pr = table._tbl.tblPr
+    tbl_w = tbl_pr.find(qn("w:tblW"))
+    if tbl_w is None:
+        tbl_w = OxmlElement("w:tblW")
+        tbl_pr.append(tbl_w)
+    tbl_w.set(qn("w:w"), str(width))
+    tbl_w.set(qn("w:type"), "dxa")
+    grid = table._tbl.find(qn("w:tblGrid"))
+    if grid is not None and len(grid):
+        grid[0].set(qn("w:w"), str(width))
+
+
+def _fill_stamp_cell(cell, lines):
+    cell.text = lines[0]
+    first = cell.paragraphs[0]
+    first.paragraph_format.space_before = Pt(2)
+    first.paragraph_format.space_after = Pt(0)
+    _set_run_font(first.runs[0], True)
+    for line in lines[1:]:
+        paragraph = cell.add_paragraph()
+        paragraph.paragraph_format.space_before = Pt(0)
+        paragraph.paragraph_format.space_after = Pt(0)
+        _set_run_font(paragraph.add_run(line), False)
+    _set_cell_border(cell)
+
+
+def _append_signature_stamps(docx_bytes, stamps):
+    if not stamps:
+        return docx_bytes
+    document = Document(BytesIO(docx_bytes))
+    document.add_paragraph()
+    for lines in stamps:
+        table = document.add_table(rows=1, cols=1)
+        table.autofit = False
+        _set_table_width(table, 95)
+        cell = table.cell(0, 0)
+        cell.width = Mm(95)
+        _fill_stamp_cell(cell, lines)
+        document.add_paragraph()
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _render_docx_bytes(document):
+    iss = _document_iss(document)
     template = DocxTemplate(document.type_document.print_docx.path)
     context = _context_for_iss(iss.pk if iss else None)
+    context.update(_document_print_context(document, iss))
     context["ru_date"] = ru_date
     template.render(context)
     buffer = BytesIO()
     template.save(buffer)
-    return buffer.getvalue()
+    return _append_signature_stamps(buffer.getvalue(), _document_stamps(document))
 
 
 def _docx_bytes_to_pdf(docx_bytes):
@@ -208,12 +420,6 @@ def _document_title(document):
         if title:
             return title
     return "Документ"
-
-
-def _document_iss(document):
-    from directions.models import Issledovaniya
-
-    return Issledovaniya.objects.filter(document=document).order_by("pk").first()
 
 
 def _pdf_text(value):
@@ -283,6 +489,24 @@ def _render_default_pdf_bytes(document):
             continue
         line = f'<font face="FreeSansBold">{_pdf_text(row[1])}:</font> {_pdf_text(row[2])}'
         story.append(Paragraph(line, field_style))
+    stamp_style = ParagraphStyle(
+        "douSignatureStamp",
+        fontName="FreeSans",
+        fontSize=9,
+        leading=12,
+        alignment=TA_LEFT,
+        borderPadding=6,
+        borderWidth=0.6,
+        borderColor=colors.black,
+        spaceBefore=10,
+    )
+    for lines in _document_stamps(document):
+        if not lines:
+            continue
+        text = f'<font face="FreeSansBold">{_pdf_text(lines[0])}</font>'
+        if len(lines) > 1:
+            text += "<br/>" + "<br/>".join(_pdf_text(line) for line in lines[1:])
+        story.append(Paragraph(text, stamp_style))
     pdf.build(story)
     return buffer.getvalue()
 
