@@ -41,9 +41,7 @@ class PrintFieldsTest(unittest.TestCase):
         self.assertEqual(monitoring_period_text(period(type_period="PERIOD_YEAR", period_param_year=2026)), "2026 год")
 
     def test_week_period_uses_the_stored_dates(self):
-        text = monitoring_period_text(
-            period(type_period="PERIOD_WEEK", period_param_week_date_start=date(2026, 3, 2), period_param_week_date_end=date(2026, 3, 8))
-        )
+        text = monitoring_period_text(period(type_period="PERIOD_WEEK", period_param_week_date_start=date(2026, 3, 2), period_param_week_date_end=date(2026, 3, 8)))
         self.assertEqual(text, "02.03.2026–08.03.2026")
 
     def test_empty_period_stays_blank(self):
