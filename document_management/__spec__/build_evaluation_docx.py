@@ -4,9 +4,6 @@ import sys
 from pathlib import Path
 
 import psycopg2
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from document_management.print_fields import curator_print_key, field_print_key
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -212,6 +209,9 @@ def classify(groups):
 
 
 def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from document_management.print_fields import curator_print_key, field_print_key
+
     blocks, indicators, total = classify(load_groups())
     document = Document()
     section = document.sections[0]
