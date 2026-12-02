@@ -1340,6 +1340,55 @@ def _get_diagnostic_doctors_options(hospital_id=-1):
     return doctors
 
 
+def _parse_journal_direction_number(value):
+    if isinstance(value, bool) or isinstance(value, float):
+        return None, 'Некорректный номер'
+    if isinstance(value, int):
+        if value > 0:
+            return value, None
+        return None, 'Некорректный номер'
+    text = str(value).strip()
+    if not text.isdigit():
+        return None, 'Некорректный номер'
+    number = int(text)
+    if number <= 0:
+        return None, 'Некорректный номер'
+    return number, None
+
+
+def _journal_base_queryset():
+    return (
+        Napravleniya.objects.filter(is_request=True)
+        .select_related(
+            'client__individual',
+            'doc',
+            'hospital',
+            'accept_who_doctor',
+        )
+        .prefetch_related(
+            'issledovaniya_set__research',
+            'issledovaniya_set__doc_confirmation',
+        )
+    )
+
+
+def _requests_journal_response(request, directions, offset, limit):
+    total = directions.count()
+    directions_list = list(directions[offset : offset + limit])
+    user_hospital_id = request.user.doctorprofile.get_hospital_id()
+    can_cancel_accept = _user_can_cancel_request_accept(request.user)
+    rows = [direction_to_all_list_row(direction, user_hospital_id, can_cancel_accept) for direction in directions_list]
+    filter_options = _get_all_list_filter_options(user_hospital_id)
+    return JsonResponse(
+        {
+            'rows': rows,
+            'total': total,
+            'maxPeriodDays': get_requests_journal_max_period_days(),
+            **filter_options,
+        }
+    )
+
+
 def _get_all_list_filter_options(hospital_id=-1):
     hospitals = [
         {'id': -1, 'label': 'Все'},
@@ -1372,6 +1421,14 @@ def get_requests_all_list(request):
     if limit not in ALLOWED_ALL_LIST_PAGE_SIZES:
         limit = ALL_LIST_PAGE_SIZE
 
+    raw_direction_number = request_data.get('directionNumber', None)
+    if raw_direction_number not in (None, ''):
+        direction_pk, number_error = _parse_journal_direction_number(raw_direction_number)
+        if number_error:
+            return JsonResponse({'rows': [], 'total': 0, 'error': number_error})
+        directions = _apply_sort(_journal_base_queryset().filter(pk=direction_pk), sort_by, sort_dir)
+        return _requests_journal_response(request, directions, offset, limit)
+
     date_type_fields = {
         'created': 'data_sozdaniya__date',
         'accepted': 'accept_time__date',
@@ -1398,25 +1455,7 @@ def get_requests_all_list(request):
         f'{date_field}__lte': search_date_to,
     }
 
-    directions = (
-        Napravleniya.objects.filter(
-            is_request=True,
-            **date_filter,
-        )
-        .filter(
-            Q(hospital__isnull=True) | Q(hospital__hide=False),
-        )
-        .select_related(
-            'client__individual',
-            'doc',
-            'hospital',
-            'accept_who_doctor',
-        )
-        .prefetch_related(
-            'issledovaniya_set__research',
-            'issledovaniya_set__doc_confirmation',
-        )
-    )
+    directions = _journal_base_queryset().filter(**date_filter).filter(Q(hospital__isnull=True) | Q(hospital__hide=False))
 
     directions = _apply_status_filter(directions, statuses)
 
@@ -1427,22 +1466,7 @@ def get_requests_all_list(request):
 
     directions = _apply_doctor_filter(directions, doctor_id, statuses)
     directions = _apply_sort(directions, sort_by, sort_dir, default_order=date_type_orders[date_type])
-    total = directions.count()
-    directions_list = list(directions[offset : offset + limit])
-
-    hospital_id = request.user.doctorprofile.get_hospital_id()
-    can_cancel_accept = _user_can_cancel_request_accept(request.user)
-    rows = [direction_to_all_list_row(direction, hospital_id, can_cancel_accept) for direction in directions_list]
-    filter_options = _get_all_list_filter_options(hospital_id)
-
-    return JsonResponse(
-        {
-            'rows': rows,
-            'total': total,
-            'maxPeriodDays': get_requests_journal_max_period_days(),
-            **filter_options,
-        }
-    )
+    return _requests_journal_response(request, directions, offset, limit)
 
 
 @login_required

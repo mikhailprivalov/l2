@@ -6,11 +6,15 @@
           class="panel-body"
           style="overflow: visible;"
         >
-          <div class="row filter-row filter-row--first">
+          <div class="row">
             <div class="col-xs-6">
-              <div class="filter-line">
-                <span class="filter-line__label">Больница</span>
-                <div class="filter-line__control">
+              <div class="filter-pair">
+                <span class="filter-line__label filter-pair__c1">Дата</span>
+                <div class="filter-line__date filter-pair__c2">
+                  <DateRange v-model="dateRange" />
+                </div>
+                <span class="filter-line__label filter-pair__c4">Больница</span>
+                <div class="filter-line__hospital filter-pair__c5">
                   <Treeselect
                     v-model="filters.hospitalId"
                     :multiple="false"
@@ -22,10 +26,38 @@
                     :append-to-body="true"
                   />
                 </div>
+                <span class="filter-line__label filter-pair__c1">Номер</span>
+                <div class="filter-line__number filter-pair__c2">
+                  <input
+                    v-model.trim="directionNumber"
+                    type="text"
+                    class="form-control"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    @keyup.enter="searchByDirectionNumber"
+                  >
+                  <button
+                    type="button"
+                    class="filter-line__number-btn"
+                    title="Найти"
+                    @click="searchByDirectionNumber"
+                  >
+                    <i class="fa fa-check" />
+                  </button>
+                </div>
+                <span class="filter-line__label filter-pair__c4">Пациент</span>
+                <div class="filter-line__patient filter-pair__c5">
+                  <input
+                    v-model.trim="patientQuery"
+                    type="text"
+                    class="form-control"
+                    placeholder="поиск"
+                  >
+                </div>
               </div>
             </div>
             <div class="col-xs-6">
-              <div class="input-group treeselect-noborder-left">
+              <div class="input-group treeselect-noborder-left filter-row--first">
                 <span class="input-group-addon">Врач</span>
                 <Treeselect
                   v-model="filters.doctorId"
@@ -38,29 +70,6 @@
                   :append-to-body="true"
                 />
               </div>
-            </div>
-          </div>
-          <div class="row filter-row filter-row--second">
-            <div class="col-xs-6">
-              <div class="filter-line">
-                <span class="filter-line__label">Дата</span>
-                <div class="filter-line__control filter-line__control--split">
-                  <div class="filter-line__date">
-                    <DateRange v-model="dateRange" />
-                  </div>
-                  <div class="filter-line__patient">
-                    <span class="filter-line__label">Пациент</span>
-                    <input
-                      v-model.trim="patientQuery"
-                      type="text"
-                      class="form-control"
-                      placeholder="поиск"
-                    >
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="col-xs-6">
               <div class="filter-row__right">
                 <div class="status-filters">
                   <label
@@ -356,6 +365,7 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
 const patientQuery = ref('');
+const directionNumber = ref('');
 const sortBy = ref<SortField | ''>('');
 const sortDir = ref<SortDir>('desc');
 const loaded = ref(false);
@@ -364,7 +374,25 @@ const togglingId = ref<number | null>(null);
 
 const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 
+const parsedDirectionNumber = computed((): number | null | false => {
+  const raw = directionNumber.value.trim();
+  if (!raw) {
+    return null;
+  }
+  if (!/^\d+$/.test(raw)) {
+    return false;
+  }
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    return false;
+  }
+  return value;
+});
+
 const filteredRows = computed(() => {
+  if (typeof parsedDirectionNumber.value === 'number') {
+    return rows.value;
+  }
   const query = patientQuery.value.trim().toLocaleLowerCase('ru');
   if (!query) {
     return rows.value;
@@ -437,30 +465,35 @@ const isDateRangeValid = () => {
 };
 
 const load = async (targetPage = 1) => {
-  if (!isDateRangeValid()) {
+  const directionPk = parsedDirectionNumber.value;
+  const searchByNumber = typeof directionPk === 'number';
+
+  if (!searchByNumber && !isDateRangeValid()) {
     return;
   }
 
-  const normalizedRange = [
-    moment(dateRange.value[0], 'DD.MM.YYYY').format('DD.MM.YYYY'),
-    moment(dateRange.value[1], 'DD.MM.YYYY').format('DD.MM.YYYY'),
-  ];
+  const payload: Record<string, unknown> = {
+    hospitalId: filters.value.hospitalId,
+    doctorId: filters.value.doctorId,
+    statuses: selectedStatuses.value,
+    sortBy: sortBy.value,
+    sortDir: sortDir.value,
+    offset: (targetPage - 1) * pageSize.value,
+    limit: pageSize.value,
+  };
+
+  if (searchByNumber) {
+    payload.directionNumber = directionPk;
+  } else {
+    payload.dateFrom = moment(dateRange.value[0], 'DD.MM.YYYY').format('DD.MM.YYYY');
+    payload.dateTo = moment(dateRange.value[1], 'DD.MM.YYYY').format('DD.MM.YYYY');
+  }
 
   page.value = targetPage;
   loading.value = true;
 
   try {
-    const response = await api('requests/all-list', {
-      hospitalId: filters.value.hospitalId,
-      doctorId: filters.value.doctorId,
-      statuses: selectedStatuses.value,
-      dateFrom: normalizedRange[0],
-      dateTo: normalizedRange[1],
-      sortBy: sortBy.value,
-      sortDir: sortDir.value,
-      offset: (targetPage - 1) * pageSize.value,
-      limit: pageSize.value,
-    });
+    const response = await api('requests/all-list', payload);
 
     if (response.error) {
       notify.error(response.error);
@@ -499,7 +532,18 @@ const debouncedLoad = _.debounce(() => {
   load(1);
 }, 300);
 
+const searchByDirectionNumber = () => {
+  if (parsedDirectionNumber.value === false) {
+    return;
+  }
+  debouncedLoad.cancel();
+  load(1);
+};
+
 const onFiltersChange = () => {
+  if (typeof parsedDirectionNumber.value === 'number') {
+    return;
+  }
   if (clampDateRange()) {
     return;
   }
@@ -510,6 +554,7 @@ const resetFilters = () => {
   selectedStatuses.value = [];
   dateRange.value = getDefaultDateRange();
   patientQuery.value = '';
+  directionNumber.value = '';
   sortBy.value = '';
   sortDir.value = 'desc';
   filters.value = {
@@ -573,6 +618,12 @@ watch(() => filters.value.hospitalId, (newHospitalId, oldHospitalId) => {
 });
 watch(() => filters.value.doctorId, onFiltersChange);
 watch(dateRange, onFiltersChange, { deep: true });
+watch(directionNumber, () => {
+  if (parsedDirectionNumber.value === false) {
+    return;
+  }
+  debouncedLoad();
+});
 watch(pageSize, () => {
   load(1);
 });
@@ -611,6 +662,29 @@ onMounted(() => {
 }
 
 $filter-label-width: 82px;
+
+.filter-pair {
+  display: grid;
+  grid-template-columns: $filter-label-width max-content 8px $filter-label-width minmax(0, 1fr);
+  row-gap: 4px;
+  align-items: stretch;
+
+  &__c1 {
+    grid-column: 1;
+  }
+
+  &__c2 {
+    grid-column: 2;
+  }
+
+  &__c4 {
+    grid-column: 4;
+  }
+
+  &__c5 {
+    grid-column: 5;
+  }
+}
 
 .filter-line {
   display: flex;
@@ -664,8 +738,50 @@ $filter-label-width: 82px;
     }
   }
 
+  &__hospital {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+
+    .filter-line__treeselect {
+      width: 100%;
+    }
+  }
+
+  &__number {
+    display: flex;
+    align-items: stretch;
+    width: 0;
+    min-width: 100%;
+    overflow: hidden;
+
+    .form-control {
+      flex: 1 1 auto;
+      width: auto;
+      min-width: 0;
+      height: 34px;
+      border-left: none;
+      border-radius: 0;
+    }
+  }
+
+  &__number-btn {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid #ccc;
+    border-left: none;
+    border-radius: 0 4px 4px 0;
+    background: #fff;
+    color: #555;
+    line-height: 32px;
+  }
+
   &__date {
-    flex: 0 0 auto;
+    width: max-content;
+    justify-self: start;
 
     :deep(.input-daterange) {
       display: inline-flex;
@@ -685,7 +801,7 @@ $filter-label-width: 82px;
       }
 
       .form-control:last-child {
-        border-radius: 0;
+        border-radius: 0 4px 4px 0;
       }
 
       > .input-group-addon {
@@ -701,8 +817,8 @@ $filter-label-width: 82px;
   }
 
   &__patient {
-    flex: 1 1 0;
     min-width: 0;
+    width: 100%;
     display: flex;
     align-items: stretch;
 
