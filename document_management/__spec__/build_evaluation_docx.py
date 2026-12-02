@@ -1,3 +1,4 @@
+import logging
 import re
 import sys
 from pathlib import Path
@@ -12,6 +13,8 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, Twips
+
+logger = logging.getLogger(__name__)
 
 OUT = Path("/Users/sergej/Documents/МИАЦ/2026/Шаблон оценочная ПЦ (1).docx")
 RESEARCH_ID = 1044
@@ -296,11 +299,15 @@ def main():
     keep_row(total_row)
     set_widths(summary, summary_widths)
     document.save(OUT)
-    print(OUT)
-    print("blocks", sorted(blocks))
-    print("indicators", len(indicators))
-    print("total", [(item["id"], item["title"]) for item in (total or [])])
+    logger.info(
+        "%s blocks=%s indicators=%s total=%s",
+        OUT,
+        sorted(blocks),
+        len(indicators),
+        [(item["id"], item["title"]) for item in (total or [])],
+    )
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()
