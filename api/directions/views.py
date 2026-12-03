@@ -100,6 +100,8 @@ from laboratory.settings import (
     URL_REQUEST_GET_DIRECTIONS_FROM_ECP,
     ECP_LAB_RESEARCHES_DAYS_AGO_FIND,
     DICOM_DEVICE,
+    DESCRIPTIVE_CONFIRM_GROUPS,
+    USE_COMBO_ROLE,
 )
 from laboratory.utils import current_year, strdateru, strdatetime, strdate, strdatetimeru, strtime, tsdatetime, start_end_year, strfdatetime, current_time, replace_tz
 from pharmacotherapy.models import ProcedureList, ProcedureListTimes, Drugs, FormRelease, MethodsReception
@@ -2499,22 +2501,17 @@ def _load_paraclinic_result_request_body(request):
     return json.loads(request.body), {}
 
 
-_DESCRIPTIVE_CONFIRM_GROUPS = (
-    "Врач стационара",
-    "Врач параклиники",
-    "Врач консультаций",
-    "Заполнение мониторингов",
-    "Свидетельство о смерти-доступ",
-    "Вспомогательные документы",
-)
-
-
 def _user_can_confirm_descriptive_result(user, groups, is_tadp):
     if user.is_superuser:
         return True
-    if any(name in groups for name in _DESCRIPTIVE_CONFIRM_GROUPS):
+    effective_groups = list(groups)
+    for name in groups:
+        combo_groups = USE_COMBO_ROLE.get(name)
+        if combo_groups:
+            effective_groups.extend(combo_groups)
+    if any(name in effective_groups for name in DESCRIPTIVE_CONFIRM_GROUPS):
         return True
-    return bool(is_tadp and "t, ad, p" in groups)
+    return bool(is_tadp and "t, ad, p" in effective_groups)
 
 
 @group_required(

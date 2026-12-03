@@ -389,6 +389,16 @@ DOU_CONSTRUCTOR_NAV_BUTTONS = [
 SHOW_LABORANT_RENTGEN_AFTER_DATE = None
 
 USE_COMBO_ROLE = {}
+# Группы с правом подтверждения описательных результатов.
+# При проверке роли из USE_COMBO_ROLE раскрываются в эти группы.
+DESCRIPTIVE_CONFIRM_GROUPS = (
+    "Врач стационара",
+    "Врач параклиники",
+    "Врач консультаций",
+    "Заполнение мониторингов",
+    "Свидетельство о смерти-доступ",
+    "Вспомогательные документы",
+)
 DASHBOARD_CHARTS_CACHE_TIME_SEC = 60 * 5
 OFFSET_HOURS_PLAN_OPERATIONS = 0
 
