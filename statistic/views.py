@@ -2127,12 +2127,8 @@ def statistic_xls(request):
 
         file_title = iri_to_uri(f"Реестр_{title_hospital.replace(' ', '_')}")
         response['Content-Disposition'] = f'attachment; filename="{file_title}_{date_start_o}_{date_end_o}.xls"'
-        ws = reestr_hospital.reestr_hospital_base(
-            ws, date_start_o, date_end_o, 'Реестр по Клиникам', with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True
-        )
-        ws = reestr_hospital.reestr_hospital_fill_data(
-            ws, row_report, by_summary_sum, with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True
-        )
+        ws = reestr_hospital.reestr_hospital_base(ws, date_start_o, date_end_o, 'Реестр по Клиникам', with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True)
+        ws = reestr_hospital.reestr_hospital_fill_data(ws, row_report, by_summary_sum, with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True)
 
     elif tp == "reestr-doctor":
         wb = openpyxl.Workbook()
