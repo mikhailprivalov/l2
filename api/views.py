@@ -614,7 +614,7 @@ def laboratory_journal_params(request):
 
 
 def bases(request):
-    k = f"view:bases:{request.user.pk}"
+    k = f"view:bases:order:{request.user.pk}"
     disabled_fin_source = (
         [i.fin_source.pk for i in DisableIstochnikiFinansirovaniya.objects.filter(hospital_id=request.user.doctorprofile.hospital_id)] if request.user.is_authenticated else []
     )
@@ -635,11 +635,14 @@ def bases(request):
                     "hide": x.hide,
                     "history_number": x.history_number,
                     "internal_type": x.internal_type,
-                    "fin_sources": [{"pk": y.pk, "title": y.title, "default_diagnos": y.default_diagnos} for y in x.istochnikifinansirovaniya_set.all()],
+                    "fin_sources": [{"pk": y.pk, "title": y.title, "default_diagnos": y.default_diagnos, "order_weight": y.order_weight} for y in x.istochnikifinansirovaniya_set.all()],
                 }
                 for x in CardBase.objects.all()
                 .prefetch_related(
-                    Prefetch("istochnikifinansirovaniya_set", directions.IstochnikiFinansirovaniya.objects.filter(hide=False).exclude(pk__in=disabled_fin_source).order_by("-order_weight"))
+                    Prefetch(
+                        "istochnikifinansirovaniya_set",
+                        directions.IstochnikiFinansirovaniya.objects.filter(hide=False).exclude(pk__in=disabled_fin_source).order_by("-order_weight", "title"),
+                    )
                 )
                 .order_by("-order_weight")
             ]

@@ -2,6 +2,7 @@ export interface FinSource {
   pk: number,
   title: string,
   default_diagnos: string,
+  order_weight?: number,
 }
 
 export interface Base {

@@ -259,17 +259,12 @@ const showAnatomicalArea = computed(() => !!store.getters.modules.show_anatomica
 const clinicalCellClass = computed(() => (showCode.value ? 'third-width' : 'half-width'));
 const finSourceOptions = computed(() => finSourceOptionsForBase(store.getters.bases, props.basePk));
 
-function fallbackFinSourceId(options: Array<{ id: number; label: string }>) {
-  const oms = options.find((row) => String(row.label).trim().toUpperCase() === 'ОМС');
-  return (oms || options[0])?.id ?? null;
-}
-
 function preferredFinSourceId(options: Array<{ id: number; label: string }>) {
   const hospitalDefault = store.getters.user_data?.defaultFinSource;
   if (hospitalDefault != null && options.some((row) => row.id === hospitalDefault)) {
     return hospitalDefault;
   }
-  return fallbackFinSourceId(options);
+  return options[0]?.id ?? null;
 }
 
 function onFinSourcePicked() {
