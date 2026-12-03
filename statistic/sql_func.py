@@ -1031,6 +1031,7 @@ def statistics_confirm_research_by_hospital_create(d_s, d_e, hospital_id):
                     directions_napravleniya.is_cito as is_cito,
                     directions_napravleniya.is_express as is_express,
                     directions_napravleniya.is_dynamic as is_dynamic,
+                    directions_napravleniya.direction_comment as direction_comment,
                     directions_napravleniya.data_sozdaniya as created_at,
                     hh.time_zone as hospital_time_zone
                 FROM directions_issledovaniya
