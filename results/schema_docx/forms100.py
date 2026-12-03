@@ -6,7 +6,7 @@ import qrcode
 from api.dicom import search_dicom_study
 from appconf.manager import SettingManager
 from directions.models import DirectionDocument, DocumentSign, Napravleniya, Issledovaniya, ParaclinicResult
-from directory.models import ParaclinicInputGroups
+from directory.models import ParaclinicInputField, ParaclinicInputGroups
 from docx.shared import Mm
 from docxtpl import DocxTemplate, InlineImage
 import os
@@ -165,10 +165,77 @@ def transform_value(field_value, type_field):
     return result
 
 
-def _display_field_value(field_value, field_type):
+def _print_doctor(iss):
+    if not iss:
+        return None
+    return iss.pdf_print_doctor() or iss.doc_confirmation
+
+
+def _profile_print_doctor(iss):
+    doctor = iss.pdf_print_doctor() if iss else None
+    if doctor and iss._pdf_uses_hospital_profile(doctor):
+        return doctor
+    return None
+
+
+def _confirmer_doctor_fio(field_value, iss, print_doctor):
+    if not field_value or not iss or not iss.doc_confirmation_id or not print_doctor:
+        return None
+    try:
+        data = json.loads(field_value) if isinstance(field_value, str) else field_value
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        doctor_id = int(data.get("id"))
+    except (TypeError, ValueError):
+        return None
+    if doctor_id != iss.doc_confirmation_id:
+        return None
+    return print_doctor.get_full_fio()
+
+
+def _docx_field_value(field_value, field_type, default_value, iss, print_doctor):
+    default_value = default_value or ""
+    if print_doctor:
+        if "%docprofile" in default_value:
+            return print_doctor.get_full_fio()
+        if "%doc_position" in default_value:
+            return print_doctor.get_position() or ""
+        if field_type == 35:
+            replaced = _confirmer_doctor_fio(field_value, iss, print_doctor)
+            if replaced is not None:
+                return replaced
     if field_type in (1, 34):
         return transform_value(field_value, field_type)
-    return field_value or ""
+    return field_value
+
+
+def _field_default_values(iss):
+    if not iss or not iss.research_id:
+        return {}
+    rows = ParaclinicInputField.objects.filter(group__research_id=iss.research_id).only("id", "default_value")
+    return {row.pk: row.default_value or "" for row in rows}
+
+
+def _docx_result_data(iss, key_attr):
+    print_doctor = _profile_print_doctor(iss)
+    defaults = _field_default_values(iss) if print_doctor else {}
+    data = {}
+    for row in get_paraclinic_result_by_iss(iss.pk):
+        data[getattr(row, key_attr)] = _docx_field_value(row.field_value, row.field_type, defaults.get(row.field_id, ""), iss, print_doctor)
+    return data
+
+
+def _docx_doctor_context(doc, direction, iss):
+    doctor = _print_doctor(iss)
+    return {
+        "doc_confirm": doctor.get_full_fio() if doctor else "",
+        "doc_position": (doctor.get_position() or "") if doctor else "",
+        "doc_speciality": (doctor.get_speciality() or "") if doctor else "",
+        "stamp_doctor": stamp_doctor_value(doc, direction, doctor),
+    }
 
 
 def _one_line_field(title, value):
@@ -195,6 +262,7 @@ def _research_summary_title(iss):
 
 def _inline_group_lines(iss):
     lines = {}
+    print_doctor = _profile_print_doctor(iss)
     groups = ParaclinicInputGroups.objects.filter(research_id=iss.research_id, fields_inline=True).order_by("order")
     for group in groups:
         group_title = (group.title or "").strip()
@@ -204,7 +272,8 @@ def _inline_group_lines(iss):
         pairs = []
         for result in results:
             field_type = result.field_type if result.field_type is not None else result.field.field_type
-            pairs.append((result.field.title, _display_field_value(result.value, field_type)))
+            value = _docx_field_value(result.value, field_type, result.field.default_value, iss, print_doctor)
+            pairs.append((result.field.title, value))
         lines[group_title] = _join_inline_fields(pairs)
     return lines
 
@@ -227,8 +296,7 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
     if kwargs.get('link', False) == "created_direction_hospital":
         current_template_file = direction.hospital.schema_docx_result_created_direction_hospital.path
     try:
-        fields_values = get_paraclinic_result_by_iss(iss.pk)
-        result_data = {i.attached: transform_value(i.field_value, i.field_type) if i.field_type in [1, 34] else i.field_value for i in fields_values}
+        result_data = _docx_result_data(iss, "attached")
         name_pdf_file = ""
         for k, v in result_data.items():
             if "name_file" in k:
@@ -278,7 +346,7 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
             "license_data": iss.doc_confirmation.hospital.license_data if iss.doc_confirmation else "",
             "direction_pk": direction.pk,
         }
-        context = {**meta_info, **result_data, "stamp_doctor": stamp_doctor_value(doc, direction, iss.pdf_print_doctor())}
+        context = {**meta_info, **result_data, **_docx_doctor_context(doc, direction, iss)}
         doc.render(context)
         dir_param = SettingManager.get("dir_param", default='/tmp', default_type='s')
         today = datetime.datetime.now()
@@ -310,8 +378,7 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
     if kwargs.get('link', False) == "created_direction_hospital":
         current_template_file = direction.hospital.schema_docx_result_created_direction_hospital.path
     try:
-        fields_values = get_paraclinic_result_by_iss(iss.pk)
-        result_data = {i.field_title: transform_value(i.field_value, i.field_type) if i.field_type in [1, 34] else i.field_value for i in fields_values}
+        result_data = _docx_result_data(iss, "field_title")
         result_data.update(_inline_group_lines(iss))
         name_pdf_file = ""
         for k, v in result_data.items():
@@ -379,7 +446,6 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
             "hosp_confirmation": iss.doc_confirmation.hospital.title if iss.doc_confirmation else "",
             "license_data": iss.doc_confirmation.hospital.license_data if iss.doc_confirmation else "",
             "direction_pk": direction.pk,
-            "doc_confirm": (iss.pdf_print_doctor() or iss.doc_confirmation).get_full_fio(),
             "time_confirm": iss.time_confirmation.astimezone(pytz.timezone('Europe/Moscow')).strftime("%d.%m.%Y - %H:%M:%S") if iss.time_confirmation else "XX:XX:XX:XX:XX",
             "rt_laborant": laborant,
             "reason_visit": reason_visit,
@@ -396,11 +462,7 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
             dcm_tag = dicom_link_data[1]
             qr_code_link = f"{abs_qr_code_link}={dcm_tag}"
 
-        context = {
-            **meta_info,
-            **result_data,
-            "stamp_doctor": stamp_doctor_value(doc, direction, iss.pdf_print_doctor() or iss.doc_confirmation),
-        }
+        context = {**meta_info, **result_data, **_docx_doctor_context(doc, direction, iss)}
 
         if qr_code_link:
             context["qr_code"] = qr_code_image(doc, qr_code_link, 40)
