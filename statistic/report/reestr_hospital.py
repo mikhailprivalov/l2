@@ -93,7 +93,7 @@ def add_summary_total(bucket, title, total):
         row["coast"] += total
 
 
-def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary=False, with_mode_prices=False):
+def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary=False, with_mode_prices=False, with_comment=False):
     style_border = NamedStyle(name="style_border_ca5")
     bd = Side(style='thin', color="000000")
     style_border.border = Border(left=bd, top=bd, right=bd, bottom=bd)
@@ -140,6 +140,8 @@ def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary
         columns = [column for column in columns if column[0] != 'Обобщение']
     if not with_fin_source:
         columns = [column for column in columns if column[0] != 'Источник финансирования']
+    if with_comment:
+        columns.append(('Комментарий', 40))
 
     row = 5
     for idx, column in enumerate(columns, 1):
@@ -150,7 +152,7 @@ def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary
     return ws1
 
 
-def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_fin_source=False, with_summary=False, with_mode_prices=False):
+def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_fin_source=False, with_summary=False, with_mode_prices=False, with_comment=False):
     style_border1 = NamedStyle(name="style_border1")
     bd = Side(style='thin', color="000000")
     style_border1.border = Border(left=bd, top=bd, right=bd, bottom=bd)
@@ -206,6 +208,8 @@ def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_f
         for offset, price_value in enumerate(price_values):
             ws1.cell(row=r, column=tariff_col + offset).value = price_value
         ws1.cell(row=r, column=total_col).value = f'=SUM({get_column_letter(tariff_col)}{r}:{get_column_letter(tariff_col + price_span - 1)}{r})'
+        if with_comment:
+            ws1.cell(row=r, column=total_col + 1).value = v.get("comment") or ""
     r_sum = r
     r += 1
     total_label_col = tariff_col + 1
