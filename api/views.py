@@ -635,10 +635,7 @@ def bases(request):
                     "hide": x.hide,
                     "history_number": x.history_number,
                     "internal_type": x.internal_type,
-                    "fin_sources": [
-                        {"pk": y.pk, "title": y.title, "default_diagnos": y.default_diagnos, "order_weight": y.order_weight}
-                        for y in x.istochnikifinansirovaniya_set.all()
-                    ],
+                    "fin_sources": [{"pk": y.pk, "title": y.title, "default_diagnos": y.default_diagnos, "order_weight": y.order_weight} for y in x.istochnikifinansirovaniya_set.all()],
                 }
                 for x in CardBase.objects.all()
                 .prefetch_related(
