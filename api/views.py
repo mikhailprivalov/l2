@@ -2414,12 +2414,19 @@ def organization_data(request):
 def _org_doctor_label(doctor):
     parts = [doctor.family, doctor.name, doctor.patronymic]
     if all(parts):
-        return " ".join(part.strip() for part in parts).strip()
-    return (doctor.fio or "").strip()
+        name = " ".join(part.strip() for part in parts).strip()
+    else:
+        name = (doctor.fio or "").strip()
+    hospital_title = ""
+    if doctor.hospital_id:
+        hospital_title = (doctor.hospital.short_title or doctor.hospital.title or "").strip()
+    if hospital_title:
+        return f"{name} — {hospital_title}"
+    return name
 
 
 def _org_pdf_doctor_options(hospital):
-    doctors = users.DoctorProfile.objects.filter(hospital=hospital, dismissed=False).order_by("family", "name", "patronymic")
+    doctors = users.DoctorProfile.objects.filter(dismissed=False).select_related("hospital").order_by("family", "name", "patronymic")
     options = [{"id": doctor.pk, "label": _org_doctor_label(doctor)} for doctor in doctors]
     current = hospital.pdf_confirm_profile
     if current and current.pk not in {row["id"] for row in options}:
@@ -2430,7 +2437,7 @@ def _org_pdf_doctor_options(hospital):
 def _org_pdf_confirm_profile(hospital, profile_id):
     if not profile_id:
         return None, None
-    profile = users.DoctorProfile.objects.filter(pk=profile_id, hospital=hospital).first()
+    profile = users.DoctorProfile.objects.filter(pk=profile_id).first()
     if not profile:
         return None, "Профиль не найден"
     if profile.dismissed and profile.pk != hospital.pdf_confirm_profile_id:

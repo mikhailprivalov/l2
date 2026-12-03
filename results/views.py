@@ -377,7 +377,13 @@ def result_print(request):
     if not portion:
         dirs = (
             Napravleniya.objects.filter(pk__in=pk)
-            .select_related('client')
+            .select_related(
+                'client',
+                'hospital',
+                'hospital__pdf_confirm_profile',
+                'hospital__pdf_confirm_profile__position',
+                'hospital__pdf_confirm_profile__specialities',
+            )
             .prefetch_related(
                 Prefetch(
                     'issledovaniya_set',
@@ -389,9 +395,10 @@ def result_print(request):
                             'doc_confirmation__position',
                             'doc_confirmation__specialities',
                             'doc_confirmation__hospital',
-                            'doc_confirmation__hospital__pdf_confirm_profile',
-                            'doc_confirmation__hospital__pdf_confirm_profile__position',
-                            'doc_confirmation__hospital__pdf_confirm_profile__specialities',
+                            'napravleniye__hospital',
+                            'napravleniye__hospital__pdf_confirm_profile',
+                            'napravleniye__hospital__pdf_confirm_profile__position',
+                            'napravleniye__hospital__pdf_confirm_profile__specialities',
                         )
                     ),
                 )
@@ -982,7 +989,11 @@ def draw_obj(c: canvas.Canvas, obj: int, i: int, doctorprofile):
 
     last_iss = (
         napr.issledovaniya_set.filter(time_confirmation__isnull=False)
-        .select_related("doc_confirmation", "doc_confirmation__hospital", "doc_confirmation__hospital__pdf_confirm_profile")
+        .select_related(
+            "doc_confirmation",
+            "napravleniye__hospital",
+            "napravleniye__hospital__pdf_confirm_profile",
+        )
         .order_by("-time_confirmation")
         .first()
     )

@@ -2838,13 +2838,12 @@ class Issledovaniya(models.Model):
         return ''
 
     def pdf_print_doctor(self):
-        doctor = self.doc_confirmation
-        if not doctor or not doctor.hospital_id:
-            return doctor
-        profile_id = doctor.hospital.pdf_confirm_profile_id
-        if not profile_id or profile_id == doctor.pk:
-            return doctor
-        return doctor.hospital.pdf_confirm_profile
+        confirmer = self.doc_confirmation
+        direction = self.napravleniye
+        hospital = direction.hospital if direction and direction.hospital_id else None
+        if hospital and hospital.pdf_confirm_profile_id:
+            return hospital.pdf_confirm_profile
+        return confirmer
 
     def _pdf_uses_hospital_profile(self, doctor):
         return bool(doctor and self.doc_confirmation_id and doctor.pk != self.doc_confirmation_id)
