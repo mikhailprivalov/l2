@@ -126,7 +126,7 @@ class Hospitals(models.Model):
         on_delete=models.SET_NULL,
         related_name="hospitals_pdf_confirm",
         verbose_name="Профиль в печатной форме",
-        help_text="Если указан, PDF результата печатает этого врача вместо подтвердившего",
+        help_text="Для направлений этой больницы-заказчика PDF печатает этого врача вместо подтвердившего. Можно указать любого врача",
     )
 
     @staticmethod
