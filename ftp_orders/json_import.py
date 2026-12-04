@@ -490,6 +490,8 @@ def apply_result_from_res_payload(payload, hospitals=None):
 
     doctor_fio = str(payload.get("doctor_fio") or "").strip()
     time_confirmation = _parse_confirmation_time(payload.get("time_confirmation"))
+    has_text_result = "text_result" in payload
+    text_result = str(payload.get("text_result") or "") if has_text_result else ""
 
     with transaction.atomic():
         for iss in direction.issledovaniya_set.all():
@@ -504,8 +506,16 @@ def apply_result_from_res_payload(payload, hospitals=None):
             iss.link_file = iss_file.uploaded_file.path
             iss.save(update_fields=["time_confirmation", "time_save", "doc_confirmation_string", "link_file"])
 
+        if has_text_result:
+            direction.text_result = text_result
+            direction.save(update_fields=["text_result"])
         direction.sync_confirmed_fields(skip_post=True)
-        Log.log(source_id, 190014, direction.doc, {"direction": direction.pk, "doctor_fio": doctor_fio, "time_confirmation": str(time_confirmation)})
+        Log.log(
+            source_id,
+            190014,
+            direction.doc,
+            {"direction": direction.pk, "doctor_fio": doctor_fio, "time_confirmation": str(time_confirmation), "has_text_result": bool(text_result.strip())},
+        )
 
     return _result(True, "", directions=[direction.pk])
 

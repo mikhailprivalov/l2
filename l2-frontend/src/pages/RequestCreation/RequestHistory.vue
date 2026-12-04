@@ -104,14 +104,15 @@
               >
                 <i class="fa fa-print" /> Результат
               </button>
-              <button
+              <a
                 v-if="item.hasTextResult"
-                class="print-result-btn"
+                class="text-result-link a-under"
                 title="docx формат"
-                @click.stop="printResultDocx(item.id)"
-              >
-                <i class="fa-solid fa-file-word" />
-              </button>
+                target="_blank"
+                rel="noopener"
+                :href="`/forms/docx?type=113.01&direction=${item.id}&textResult=1`"
+                @click.stop
+              >W</a>
               <button
                 v-if="!item.hasResult && 'cancel'!==searchMode && !item.acceptWhoDoctor"
                 class="cancel-direction-btn"
@@ -773,10 +774,6 @@ const showAnatomicalArea = computed(() => !!store.getters.modules.show_anatomica
 
 const printResult = (id: number) => {
   printResults([id]);
-};
-
-const printResultDocx = (id: number) => {
-  window.open(`/forms/docx?type=113.01&direction=${id}&textResult=1`, '_blank');
 };
 
 const emit = defineEmits(['request-selected', 'cancel-selection', 'request-hover']);
@@ -1591,6 +1588,11 @@ defineExpose({
   color: #666;
   margin-top: 2px;
   margin-bottom: 2px;
+}
+.text-result-link {
+  margin-left: 6px;
+  color: #337ab7;
+  font-weight: 600;
 }
 .print-result-btn {
   display: inline-flex;
