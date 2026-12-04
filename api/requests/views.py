@@ -222,6 +222,7 @@ def get_requests(request):
                 "hasImage": has_image,
                 "acceptWhoDoctor": True if direction.accept_time else False,
                 "hasResult": direction.total_confirmed,
+                "hasTextResult": bool((direction.text_result or "").strip()),
                 "cardId": direction.client.pk,
                 "files": files,
                 "researchTitle": research_titles[0] if research_titles else "",

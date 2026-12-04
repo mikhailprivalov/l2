@@ -105,6 +105,14 @@
                 <i class="fa fa-print" /> Результат
               </button>
               <button
+                v-if="item.hasTextResult"
+                class="print-result-btn"
+                title="docx формат"
+                @click.stop="printResultDocx(item.id)"
+              >
+                <i class="fa-solid fa-file-word" />
+              </button>
+              <button
                 v-if="!item.hasResult && 'cancel'!==searchMode && !item.acceptWhoDoctor"
                 class="cancel-direction-btn"
                 title="Отменить направление"
@@ -767,6 +775,10 @@ const printResult = (id: number) => {
   printResults([id]);
 };
 
+const printResultDocx = (id: number) => {
+  window.open(`/forms/docx?type=113.01&direction=${id}&textResult=1`, '_blank');
+};
+
 const emit = defineEmits(['request-selected', 'cancel-selection', 'request-hover']);
 
 const SEARCH_MODES = [
@@ -893,6 +905,7 @@ type Request = {
   datetime: string;
   hasImage: boolean;
   hasResult: boolean;
+  hasTextResult: boolean;
   acceptWhoDoctor: boolean;
   cardId: number;
   files: RequestFile[];
@@ -1002,6 +1015,7 @@ const refreshNewItems = async () => {
         if (existing) {
           existing.hasImage = row.hasImage;
           existing.hasResult = row.hasResult;
+          existing.hasTextResult = row.hasTextResult;
           existing.files = row.files;
         }
       }
