@@ -421,30 +421,48 @@ def queue_send_egisz(request):
     if not ids:
         return status_response(False, "Не выбраны направления")
 
-    found = set(Napravleniya.objects.filter(pk__in=ids).values_list("pk", flat=True))
-    services = {}
-    service_rows = Issledovaniya.objects.filter(napravleniye_id__in=ids, cancel=False).values_list("napravleniye_id", "research__podrazdeleniye__p_type")
-    for direction_id, p_type in service_rows:
-        services.setdefault(direction_id, []).append(p_type)
+    directions = {direction.pk: direction for direction in Napravleniya.objects.filter(pk__in=ids).select_related("hospital", "doc", "doc__hospital")}
+    confirmers = {}
+    service_rows = Issledovaniya.objects.filter(napravleniye_id__in=ids, cancel=False).values_list("napravleniye_id", "doc_confirmation_id", "doc_confirmation__can_send_remd")
+    for direction_id, confirmer_id, can_send_remd in service_rows:
+        confirmers.setdefault(direction_id, []).append((confirmer_id, can_send_remd))
 
     accepted = []
-    rejected = []
+    rejected = {"missing": [], "doctor": [], "hospital": []}
     for pk in ids:
-        types = services.get(pk)
-        if pk in found and types and all(p_type == Podrazdeleniya.LABORATORY for p_type in types):
-            accepted.append(pk)
-        else:
-            rejected.append(pk)
+        direction = directions.get(pk)
+        if not direction:
+            rejected["missing"].append(pk)
+            continue
+        confirmed = confirmers.get(pk) or []
+        if not confirmed or any(confirmer_id is None or not can_send_remd for confirmer_id, can_send_remd in confirmed):
+            rejected["doctor"].append(pk)
+            continue
+        hospital = direction.hospital or (direction.doc.hospital if direction.doc_id else None)
+        if not hospital or not hospital.can_send_remd:
+            rejected["hospital"].append(pk)
+            continue
+        accepted.append(pk)
 
     if accepted:
         Napravleniya.objects.filter(pk__in=accepted).update(queue_send_egisz=True)
+
+    reason_titles = {
+        "missing": "не найдены",
+        "doctor": "у подтвердившего врача не включена отправка в РЭМД",
+        "hospital": "у больницы-создателя не включена отправка в РЭМД",
+    }
+    skipped_parts = []
+    for key, title in reason_titles.items():
+        numbers = rejected[key]
+        if numbers:
+            skipped_parts.append(f"{title}: {', '.join(str(pk) for pk in numbers)}")
+
     if not accepted:
-        numbers = ", ".join(str(pk) for pk in rejected)
-        return status_response(False, f"Нет направлений только с лабораторными услугами: {numbers}")
-    if rejected:
+        return status_response(False, "; ".join(skipped_parts) or "Направления не добавлены в очередь")
+    if skipped_parts:
         queued = ", ".join(str(pk) for pk in accepted)
-        skipped = ", ".join(str(pk) for pk in rejected)
-        return status_response(True, f"В очередь: {queued}. Не добавлены (есть нелабораторные услуги): {skipped}")
+        return status_response(True, f"В очередь: {queued}. Не добавлены ({'; '.join(skipped_parts)})")
     if len(accepted) == 1:
         return status_response(True, "Направление добавлено в очередь отправки в ЕГИСЗ")
     return status_response(True, f"В очередь добавлено направлений: {len(accepted)}")

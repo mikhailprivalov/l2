@@ -586,6 +586,7 @@ class Napravleniya(models.Model):
     total_confirmed = models.BooleanField(verbose_name='Результат полностью подтверждён', blank=True, default=False, db_index=True)
     last_confirmed_at = models.DateTimeField(help_text='Дата и время последнего подтверждения', db_index=True, blank=True, default=None, null=True)
     emdr_id = models.CharField(max_length=40, default=None, blank=True, null=True, help_text='ИД РЭМД', db_index=True)
+    id_document_mis_uuid = models.UUIDField(null=True, default=None, blank=True, unique=True, help_text='Номер для отправки сэмд')
     email_with_results_sent = models.BooleanField(verbose_name='Результаты отправлены на почту организации', blank=True, default=False, db_index=True)
     email_with_results_sent_to_person = models.BooleanField(verbose_name='Результаты отправлены на почту физлицу', blank=True, default=False, db_index=True)
     celery_send_task_ids = ArrayField(models.CharField(max_length=64), default=list, blank=True, db_index=True)
@@ -707,8 +708,19 @@ class Napravleniya(models.Model):
         if last_confirmed_at != self.last_confirmed_at:
             self.last_confirmed_at = last_confirmed_at
             updated.append('last_confirmed_at')
+
+        if total_confirmed and not self.id_document_mis_uuid:
+            self.id_document_mis_uuid = uuid.uuid4()
+            updated.append('id_document_mis_uuid')
+
         if updated:
             self.save(update_fields=updated)
+
+        if total_confirmed and self.client_id:
+            person_uuid = uuid.uuid4()
+            filled = Clients.Card.objects.filter(pk=self.client_id, id_person_mis_uuid__isnull=True).update(id_person_mis_uuid=person_uuid)
+            if filled and self.client.id_person_mis_uuid is None:
+                self.client.id_person_mis_uuid = person_uuid
 
         if not skip_post:
             if self.is_all_confirm():
