@@ -65,7 +65,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import {
+  computed, onMounted, onUnmounted, ref,
+} from 'vue';
 
 import api from '@/api';
 import useNotify from '@/hooks/useNotify';
@@ -85,6 +87,7 @@ export type Request = {
   cito?: boolean;
   accepted: boolean;
   acceptedByCurrentUser: boolean;
+  doctorCancelAcceptUntilTs?: number | null;
 };
 
 interface Props {
@@ -98,7 +101,12 @@ const props = withDefaults(defineProps<Props>(), {
 
 // eslint-disable-next-line no-spaced-func,func-call-spacing
 const emit = defineEmits<{
-  (e: 'request-accepted', data: { requestId: number; accepted: boolean; acceptedByCurrentUser: boolean }): void;
+  (e: 'request-accepted', data: {
+    requestId: number;
+    accepted: boolean;
+    acceptedByCurrentUser: boolean;
+    doctorCancelAcceptUntilTs?: number | null;
+  }): void;
   (e: 'card-clicked', request: Request): void;
 }>();
 
@@ -108,6 +116,28 @@ const processing = ref(false);
 
 const showClinic = computed(() => props.hospitalId === -1 && Boolean(props.request.clinic));
 const doctorCannotCancelAccept = computed(() => Boolean(store.getters.modules.request_accept_doctor_cannot_cancel));
+const nowMs = ref(Date.now());
+let cancelWindowTimer: ReturnType<typeof setInterval> | undefined;
+
+onMounted(() => {
+  cancelWindowTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, 5000);
+});
+
+onUnmounted(() => {
+  if (cancelWindowTimer) {
+    clearInterval(cancelWindowTimer);
+  }
+});
+
+const withinCancelWindow = () => {
+  const until = props.request.doctorCancelAcceptUntilTs;
+  if (!until) {
+    return true;
+  }
+  return nowMs.value <= until;
+};
 
 const showAcceptButton = () => props.request.waitFill && !props.request.accepted;
 
@@ -116,6 +146,7 @@ const showCancelButton = () => (
   && props.request.accepted
   && props.request.acceptedByCurrentUser
   && !doctorCannotCancelAccept.value
+  && withinCancelWindow()
 );
 
 const handleRequestAction = async (accept: boolean) => {
@@ -139,6 +170,12 @@ const handleRequestAction = async (accept: boolean) => {
 
     if (response.ok) {
       notify.ok(successMessage);
+      emit('request-accepted', {
+        requestId: props.request.id,
+        accepted: newAcceptedState,
+        acceptedByCurrentUser: newAcceptedByCurrentUser,
+        doctorCancelAcceptUntilTs: accept ? (response.doctorCancelAcceptUntilTs ?? null) : null,
+      });
     } else {
       emit('request-accepted', {
         requestId: props.request.id,

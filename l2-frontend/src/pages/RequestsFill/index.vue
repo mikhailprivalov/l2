@@ -838,11 +838,19 @@ const stopAutoRefresh = () => {
   }
 };
 
-const handleRequestAccepted = (data: { requestId: number; accepted: boolean; acceptedByCurrentUser: boolean }) => {
+const handleRequestAccepted = (data: {
+  requestId: number;
+  accepted: boolean;
+  acceptedByCurrentUser: boolean;
+  doctorCancelAcceptUntilTs?: number | null;
+}) => {
   const request = requestsWait.value.find(r => r.id === data.requestId);
   if (request) {
     request.accepted = data.accepted;
     request.acceptedByCurrentUser = data.acceptedByCurrentUser;
+    if ('doctorCancelAcceptUntilTs' in data) {
+      request.doctorCancelAcceptUntilTs = data.doctorCancelAcceptUntilTs;
+    }
   }
 };
 

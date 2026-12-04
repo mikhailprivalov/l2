@@ -710,6 +710,9 @@ REQUESTS_JOURNAL_MAX_PERIOD_DAYS = 40
 # Переопределение в laboratory/local_settings.py
 REQUEST_ACCEPT_DOCTOR_CANNOT_CANCEL = False
 REQUEST_ACCEPT_CANCEL_GROUP = "Отмена принятия заявки"
+# Минуты, в течение которых врач, принявший заявку, может сам снять принятие на /ui/requests-fill.
+# 0 — без ограничения по времени. Переопределение в laboratory/local_settings.py
+REQUEST_ACCEPT_DOCTOR_CANCEL_MINUTES = 0
 
 # Кэш каталога услуг. False — общий для всех. True — отдельный кэш на каждого пользователя.
 # Переопределение: RESEARCHES_CACHE_PER_USER = True в laboratory/local_settings.py

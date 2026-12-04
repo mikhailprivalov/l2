@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.db import transaction
@@ -70,6 +70,39 @@ def get_requests_journal_max_period_days():
 
 def _request_accept_cancel_restricted():
     return bool(getattr(django_settings, 'REQUEST_ACCEPT_DOCTOR_CANNOT_CANCEL', False))
+
+
+def _request_accept_doctor_cancel_minutes():
+    raw = getattr(django_settings, 'REQUEST_ACCEPT_DOCTOR_CANCEL_MINUTES', 0)
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return value if value > 0 else 0
+
+
+def _doctor_cancel_accept_deadline(direction):
+    minutes = _request_accept_doctor_cancel_minutes()
+    if minutes <= 0 or not direction.accept_time:
+        return None
+    return direction.accept_time + timedelta(minutes=minutes)
+
+
+def _doctor_cancel_accept_until_ts(direction):
+    deadline = _doctor_cancel_accept_deadline(direction)
+    if not deadline:
+        return None
+    return int(deadline.timestamp() * 1000)
+
+
+def _doctor_accept_cancel_expired(direction):
+    minutes = _request_accept_doctor_cancel_minutes()
+    if minutes <= 0:
+        return False
+    deadline = _doctor_cancel_accept_deadline(direction)
+    if not deadline:
+        return True
+    return timezone.now() > deadline
 
 
 def _request_accept_cancel_group_name():
@@ -1127,6 +1160,7 @@ def direction_to_request(direction, doctor_profile, synonyms=None):
         "acceptedAt": strfdatetime(direction.accept_time) if direction.accept_time else None,
         "acceptedBy": direction.accept_who_doctor.get_fio() if direction.accept_who_doctor else None,
         "acceptedByCurrentUser": direction.accept_who_doctor == doctor_profile if direction.accept_who_doctor else False,
+        "doctorCancelAcceptUntilTs": _doctor_cancel_accept_until_ts(direction),
     }
 
 
@@ -1604,7 +1638,7 @@ def accept_request(request):
         direction.save(update_fields=["accept_who_doctor", "accept_time"])
         _log_request_accept_action(direction, request.user.doctorprofile, 250004)
 
-    return status_response(True, "Заявка успешно принята")
+    return status_response(True, "Заявка успешно принята", {"doctorCancelAcceptUntilTs": _doctor_cancel_accept_until_ts(direction)})
 
 
 @login_required
@@ -1638,6 +1672,10 @@ def cancel_accept_request(request):
 
         if not restricted and direction.accept_who_doctor != request.user.doctorprofile:
             return status_response(False, "Отменить принятие может только тот, кто принял заявку")
+
+        if not restricted and _doctor_accept_cancel_expired(direction):
+            minutes = _request_accept_doctor_cancel_minutes()
+            return status_response(False, f"Снять принятие можно в течение {minutes} мин. после принятия")
 
         confirmed_researches = direction.issledovaniya_set.filter(time_confirmation__isnull=False)
         if direction.total_confirmed or confirmed_researches.exists():
