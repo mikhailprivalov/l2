@@ -12,6 +12,7 @@ import os.path
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
+from results.schema_docx.forms100 import _service_datetime_moscow
 from results.sql_func import get_paraclinic_results_by_direction
 import datetime
 
@@ -59,20 +60,13 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
 
     result = get_paraclinic_results_by_direction(iss.napravleniye_id)
     data = {r.cda_title_field: r.value for r in result}
-    direction = Napravleniya.objects.filter(pk=iss.napravleniye_id).first()
+    direction = Napravleniya.objects.select_related('hospital', 'doc__hospital', 'doc_who_create__hospital').filter(pk=iss.napravleniye_id).first()
     contrast_amount = direction.contrast_amount
     dose = direction.dose
     request_code = direction.request_code
     anamnesis = direction.anamnesis
     direction_comment = direction.direction_comment
-    fact_research_date = direction.fact_research_date
-    fact_research_time = direction.fact_research_time
-
-    naive_datetime = datetime.datetime.combine(fact_research_date, fact_research_time)
-    source_timezone = pytz.timezone(direction.hospital.time_zone)
-    aware_dt = source_timezone.localize(naive_datetime)
-    target_timezone = pytz.timezone('Europe/Moscow')
-    converted_dt = aware_dt.astimezone(target_timezone)
+    converted_dt = _service_datetime_moscow(direction)
 
     individula = direction.client.get_data_individual()
     equipment = EquipmentReceive.objects.filter(napravleniye=direction).first()
