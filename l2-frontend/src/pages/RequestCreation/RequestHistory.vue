@@ -857,6 +857,37 @@ const defaultEditForm = (): EditForm => ({
 const editForm = ref<EditForm>(defaultEditForm());
 const currentResearchTitle = ref('');
 
+function preferredEditFinSourceId(options: Array<{ id: number }>) {
+  const hospitalDefault = store.getters.user_data?.defaultFinSource;
+  if (hospitalDefault != null && options.some((row) => row.id === hospitalDefault)) {
+    return hospitalDefault;
+  }
+  return options[0]?.id ?? null;
+}
+
+function ensureEditFinSource() {
+  if (!showRequestDetailsModal.value || !requestDetails.value?.editable) {
+    return;
+  }
+  const options = detailFinSourceOptions.value;
+  const current = editForm.value.finSource;
+  if (current != null && options.some((row) => row.id === current)) {
+    return;
+  }
+  const next = preferredEditFinSourceId(options);
+  if (next != null) {
+    editForm.value.finSource = next;
+  }
+}
+
+watch(detailFinSourceOptions, () => {
+  ensureEditFinSource();
+});
+
+watch(() => store.getters.user_data?.defaultFinSource, () => {
+  ensureEditFinSource();
+});
+
 const getResearchTitle = (researchId: number | null) => {
   if (!researchId || researchId === -1) {
     return '';
@@ -1191,6 +1222,7 @@ const populateEditForm = (details: any) => {
     || details.researches?.[0]?.title
     || '';
   selectedDetailFiles.value = [];
+  ensureEditFinSource();
 };
 
 const onRequestCodeInput = (event: Event) => {
