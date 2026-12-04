@@ -423,9 +423,7 @@ def queue_send_egisz(request):
 
     directions = {direction.pk: direction for direction in Napravleniya.objects.filter(pk__in=ids).select_related("hospital", "doc", "doc__hospital")}
     confirmers = {}
-    service_rows = Issledovaniya.objects.filter(napravleniye_id__in=ids, cancel=False).values_list(
-        "napravleniye_id", "doc_confirmation_id", "doc_confirmation__can_send_remd"
-    )
+    service_rows = Issledovaniya.objects.filter(napravleniye_id__in=ids, cancel=False).values_list("napravleniye_id", "doc_confirmation_id", "doc_confirmation__can_send_remd")
     for direction_id, confirmer_id, can_send_remd in service_rows:
         confirmers.setdefault(direction_id, []).append((confirmer_id, can_send_remd))
 
