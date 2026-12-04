@@ -356,13 +356,7 @@ def _patient_documents_xml(card):
         if not number:
             continue
         provider = (doc.who_give or "").strip() or default_provider
-        parts.append(
-            "<emk:DocumentDto>"
-            f"{_xml_text('emk:DocN', number)}"
-            f"{_xml_text('emk:IdDocumentType', type_id)}"
-            f"{_xml_text('emk:ProviderName', provider)}"
-            "</emk:DocumentDto>"
-        )
+        parts.append("<emk:DocumentDto>" f"{_xml_text('emk:DocN', number)}" f"{_xml_text('emk:IdDocumentType', type_id)}" f"{_xml_text('emk:ProviderName', provider)}" "</emk:DocumentDto>")
     return "".join(parts)
 
 
