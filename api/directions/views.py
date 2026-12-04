@@ -421,10 +421,7 @@ def queue_send_egisz(request):
     if not ids:
         return status_response(False, "Не выбраны направления")
 
-    directions = {
-        direction.pk: direction
-        for direction in Napravleniya.objects.filter(pk__in=ids).select_related("hospital", "doc", "doc__hospital")
-    }
+    directions = {direction.pk: direction for direction in Napravleniya.objects.filter(pk__in=ids).select_related("hospital", "doc", "doc__hospital")}
     confirmers = {}
     service_rows = Issledovaniya.objects.filter(napravleniye_id__in=ids, cancel=False).values_list(
         "napravleniye_id", "doc_confirmation_id", "doc_confirmation__can_send_remd"
