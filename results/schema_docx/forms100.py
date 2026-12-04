@@ -278,6 +278,31 @@ def _inline_group_lines(iss):
     return lines
 
 
+def _service_zone_name(hospital):
+    if not hospital:
+        return ""
+    return (hospital.time_zone or "").strip()
+
+
+def _service_datetime_moscow(direction):
+    fact_date = direction.fact_research_date
+    fact_time = direction.fact_research_time
+    if not fact_date or not fact_time:
+        return None
+    zone_name = ""
+    creator = direction.doc_who_create or direction.doc
+    if creator and creator.hospital_id:
+        zone_name = _service_zone_name(creator.hospital)
+    if not zone_name:
+        zone_name = _service_zone_name(direction.hospital)
+    try:
+        source_timezone = pytz.timezone(zone_name or "Europe/Moscow")
+    except pytz.UnknownTimeZoneError:
+        source_timezone = pytz.timezone("Europe/Moscow")
+    aware_dt = source_timezone.localize(datetime.datetime.combine(fact_date, fact_time))
+    return aware_dt.astimezone(pytz.timezone("Europe/Moscow"))
+
+
 def _read_docx_converted_pdf(temp_file_dir: str) -> bytes:
     pdf_path = f"{temp_file_dir}.pdf"
     writer = PdfWriter()
@@ -305,21 +330,13 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
             name_pdf_file = f"{name_pdf_file}_{direction.pk}"
             name_pdf_file = name_pdf_file.replace(" ", "_")
         doc = DocxTemplate(current_template_file)
-        direction = Napravleniya.objects.filter(pk=iss.napravleniye_id).first()
+        direction = Napravleniya.objects.select_related('hospital', 'doc__hospital', 'doc_who_create__hospital').filter(pk=iss.napravleniye_id).first()
         contrast_amount = direction.contrast_amount
         dose = direction.dose
         request_code = direction.request_code
         anamnesis = direction.anamnesis
         direction_comment = direction.direction_comment
-        fact_research_date = direction.fact_research_date
-        fact_research_time = direction.fact_research_time
-        converted_dt = ""
-        if fact_research_date and fact_research_time:
-            naive_datetime = datetime.datetime.combine(fact_research_date, fact_research_time)
-            source_timezone = pytz.timezone(direction.hospital.time_zone)
-            aware_dt = source_timezone.localize(naive_datetime)
-            target_timezone = pytz.timezone('Europe/Moscow')
-            converted_dt = aware_dt.astimezone(target_timezone)
+        converted_dt = _service_datetime_moscow(direction) or ""
         equipment = EquipmentReceive.objects.filter(napravleniye=direction).first()
         equipment_title = ''
         if equipment:
@@ -388,7 +405,7 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
             name_pdf_file = f"{name_pdf_file}_{direction.pk}"
             name_pdf_file = name_pdf_file.replace(" ", "_")
         doc = DocxTemplate(current_template_file)
-        direction = Napravleniya.objects.filter(pk=iss.napravleniye_id).first()
+        direction = Napravleniya.objects.select_related('hospital', 'doc__hospital', 'doc_who_create__hospital').filter(pk=iss.napravleniye_id).first()
         contrast_amount = direction.contrast_amount
         dose = direction.dose
         anatomical_area = direction.anatomical_area
@@ -396,15 +413,7 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
         request_code = direction.request_code
         anamnesis = direction.anamnesis
         direction_comment = direction.direction_comment
-        fact_research_date = direction.fact_research_date
-        fact_research_time = direction.fact_research_time
-        converted_dt = ""
-        if fact_research_date and fact_research_time:
-            naive_datetime = datetime.datetime.combine(fact_research_date, fact_research_time)
-            source_timezone = pytz.timezone(direction.hospital.time_zone)
-            aware_dt = source_timezone.localize(naive_datetime)
-            target_timezone = pytz.timezone('Europe/Moscow')
-            converted_dt = aware_dt.astimezone(target_timezone)
+        converted_dt = _service_datetime_moscow(direction) or ""
         equipment = EquipmentReceive.objects.filter(napravleniye=direction).first()
         equipment_title = ''
         if equipment:
