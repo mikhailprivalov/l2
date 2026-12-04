@@ -1177,6 +1177,7 @@ class Card(models.Model):
 
     time_add = models.DateTimeField(default=timezone.now, null=True, blank=True)
     n3_id = models.CharField(max_length=40, help_text='N3_ID', blank=True, default="")
+    id_person_mis_uuid = models.UUIDField(null=True, default=None, blank=True, unique=True, help_text='Номер пациента для отправки сэмд')
     death_date = models.DateField(help_text='Дата смерти', db_index=True, default=None, blank=True, null=True)
     contact_trust_health = models.CharField(max_length=400, help_text='Кому доверяю состояние здоровья', blank=True, default="")
     room_location = models.ForeignKey(Room, default=None, blank=True, null=True, help_text="Кабинет нахождения карты", db_index=True, on_delete=models.SET_NULL)

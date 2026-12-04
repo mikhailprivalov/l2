@@ -181,7 +181,7 @@ def get_json_protocol_data(pk, is_paraclinic=False):
             val = dp.value
         direction_params[dp.title] = val
 
-    document["id"] = pk
+    document["id"] = str(iss.napravleniye.id_document_mis_uuid or "")
     time_confirm = iss.time_confirmation
     confirmed_time = time_confirm.astimezone(pytz.timezone(settings.TIME_ZONE)).strftime('%Y%m%d%H%M')
     create_date = time_confirm.astimezone(pytz.timezone(settings.TIME_ZONE)).strftime('%Y%m%d')
@@ -305,7 +305,8 @@ def get_json_labortory_data(pk):
     hosp_obj = iss.doc_confirmation.hospital
     hosp_oid = hosp_obj.oid
 
-    document["id"] = pk
+    direction_obj = Napravleniya.objects.get(pk=pk)
+    document["id"] = str(direction_obj.id_document_mis_uuid or "")
     legal_auth_data = legal_auth_get({"id": iss.legal_authenticator_id})
     document["legalAuthenticator"] = legal_auth_data
     document["author"] = author_data
@@ -315,7 +316,6 @@ def get_json_labortory_data(pk):
     document["content"]["payment"] = {"code": "1", "title": "Средства обязательного медицинского страхования"}
     document["oidMo"] = hosp_oid
     document["orgName"] = hosp_obj.title
-    direction_obj = Napravleniya.objects.get(pk=pk)
     direction_create = direction_obj.data_sozdaniya
     direction_create = direction_create.astimezone(pytz.timezone(settings.TIME_ZONE)).strftime('%Y%m%d%H%M')
     document["createdAt"] = f"{direction_create}+0800"

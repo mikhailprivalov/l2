@@ -2151,7 +2151,7 @@ def get_cda_data(pk):
                 "oidMo": data["oidMo"],
                 "document": data,
                 "patient": {
-                    "id": card.pk,
+                    "id": str(card.id_person_mis_uuid or ""),
                     "snils": data_individual["snils"],
                     "name": {"family": ind.family, "name": ind.name, "patronymic": ind.patronymic},
                     "gender": ind.sex.lower(),

@@ -7,6 +7,7 @@ from django.utils.timezone import localtime
 from jinja2 import Environment, FileSystemLoader
 from rest_framework.decorators import api_view
 
+from clients.models import Card
 from directions.models import DirectionDocument, DocumentSign, Issledovaniya, Napravleniya
 from laboratory.settings import BASE_DIR, CDA_TEMPLATE_XML_DIRECTORY, N3_IEMK_GUID, N3_IEMK_ID_LPU
 from users.models import DoctorProfileEmployeePosition
@@ -160,6 +161,13 @@ def build_add_med_record_xml(direction):
     if not cda_b64:
         return None, "Нет CDA документа"
 
+    patient_mis = str(direction.client.id_person_mis_uuid) if direction.client_id and direction.client and direction.client.id_person_mis_uuid else ""
+    document_mis = str(direction.id_document_mis_uuid or "")
+    if not patient_mis:
+        return None, "У карты не заполнен id_person_mis_uuid"
+    if not document_mis:
+        return None, "У направления не заполнен id_document_mis_uuid"
+
     org_sign = org_signs[-1]
     author = doctor_signs[-1].executor
     hospital = author.hospital
@@ -178,7 +186,7 @@ def build_add_med_record_xml(direction):
         '<AddMedRecord xmlns="http://tempuri.org/">'
         f"{_xml_text('guid', N3_IEMK_GUID or '')}"
         f"{_xml_text('idLpu', hospital.n3_id if hospital else '')}"
-        f"{_xml_text('idPatientMis', direction.client_id)}"
+        f"{_xml_text('idPatientMis', patient_mis)}"
         "<medRecord "
         'i:type="b:MedDocument" '
         f'xmlns:a="{NS_MED_REC}" '
@@ -199,7 +207,7 @@ def build_add_med_record_xml(direction):
         f"{_xml_text('b:CreationDate', created)}"
         f"{_nil('b:FhirMedDocumentType')}"
         f"{_xml_text('b:Header', direction.get_eds_title())}"
-        f"{_xml_text('b:IdDocumentMis', direction.pk)}"
+        f"{_xml_text('b:IdDocumentMis', document_mis)}"
         f"{_xml_text('b:IdMedDocumentType', med_type)}"
         f"{_nil('b:Observations')}"
         "</medRecord>"
@@ -285,20 +293,23 @@ def build_add_med_record_template_xml(direction):
     created = ""
     if iss and iss.time_confirmation:
         created = localtime(iss.time_confirmation).isoformat()
-    card_number = ""
-    if direction.client_id and direction.client and direction.client.number:
-        card_number = str(direction.client.number).strip()
+    patient_mis = str(direction.client.id_person_mis_uuid) if direction.client_id and direction.client and direction.client.id_person_mis_uuid else ""
+    document_mis = str(direction.id_document_mis_uuid or "")
+    if not patient_mis:
+        return None, "У карты не заполнен id_person_mis_uuid"
+    if not document_mis:
+        return None, "У направления не заполнен id_document_mis_uuid"
     context = {
         "guid": (N3_IEMK_GUID or "").strip(),
         "idLpu": id_lpu,
-        "idPatientMis": card_number,
+        "idPatientMis": patient_mis,
         "data": cda_b64,
         "organizationSign": _clean_sign(org_sign.sign_value),
         "personalSigns": [{"sign": _clean_sign(sign.sign_value), "doctor": _template_doctor(sign.executor)} for sign in doctor_signs],
         "author": author,
         "creationDate": created,
         "header": direction.get_eds_title(),
-        "idDocumentMis": str(direction.pk),
+        "idDocumentMis": document_mis,
         "idMedDocumentType": med_type,
     }
     loader = FileSystemLoader(os.path.join(BASE_DIR, "xml_generate", CDA_TEMPLATE_XML_DIRECTORY))
@@ -312,6 +323,136 @@ def add_med_record_template(request):
     if message:
         return _fail(message)
     xml, message = build_add_med_record_template_xml(direction)
+    if message:
+        return _fail(message)
+    return HttpResponse(xml, content_type="text/xml; charset=utf-8")
+
+
+N3_PATIENT_DOCUMENT_TYPE = {
+    "snils": ("223", "ПФР"),
+    "passport": ("14", ""),
+    "enp": ("228", ""),
+}
+
+
+def _patient_sex(sex):
+    value = (sex or "").strip().lower()
+    if value in ("ж", "жен", "женский", "f", "2"):
+        return "2"
+    return "1"
+
+
+def _patient_documents_xml(card):
+    parts = []
+    for doc in (card.get_card_documents(as_model=True) or {}).values():
+        if not doc or not doc.document_type_id:
+            continue
+        kind = doc.document_type.n3_type
+        mapped = N3_PATIENT_DOCUMENT_TYPE.get(kind)
+        if not mapped:
+            continue
+        type_id, default_provider = mapped
+        number = "".join(ch for ch in (doc.number or "") if ch.isdigit()) if kind == "snils" else (doc.number or "").strip()
+        if not number:
+            continue
+        provider = (doc.who_give or "").strip() or default_provider
+        parts.append(
+            "<emk:DocumentDto>"
+            f"{_xml_text('emk:DocN', number)}"
+            f"{_xml_text('emk:IdDocumentType', type_id)}"
+            f"{_xml_text('emk:ProviderName', provider)}"
+            "</emk:DocumentDto>"
+        )
+    return "".join(parts)
+
+
+def build_add_patient_xml(card):
+    person = card.individual
+    if not person:
+        return None, "У карты нет пациента"
+    if not card.id_person_mis_uuid:
+        return None, "У карты не заполнен id_person_mis_uuid"
+    guid = (N3_IEMK_GUID or "").strip()
+    id_lpu = (N3_IEMK_ID_LPU or "").strip()
+    if not guid or not id_lpu:
+        return None, "Не заданы N3_IEMK_GUID или N3_IEMK_ID_LPU"
+    birth = person.birthday.isoformat() if person.birthday else ""
+    xml = (
+        '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" '
+        'xmlns:tem="http://tempuri.org/" '
+        'xmlns:emk="http://schemas.datacontract.org/2004/07/EMKService.Data.Dto">'
+        "<soapenv:Header/>"
+        "<soapenv:Body>"
+        "<tem:AddPatient>"
+        f"{_xml_text('tem:guid', guid)}"
+        f"{_xml_text('tem:idLPU', id_lpu)}"
+        "<tem:patient>"
+        f"{_xml_text('emk:BirthDate', birth)}"
+        "<emk:Documents>"
+        f"{_patient_documents_xml(card)}"
+        "</emk:Documents>"
+        f"{_xml_text('emk:FamilyName', person.family or '')}"
+        f"{_xml_text('emk:GivenName', person.name or '')}"
+        f"{_xml_text('emk:IdPatientMIS', card.id_person_mis_uuid)}"
+        f"{_xml_text('emk:MiddleName', person.patronymic or '')}"
+        f"{_xml_text('emk:Sex', _patient_sex(person.sex))}"
+        "</tem:patient>"
+        "</tem:AddPatient>"
+        "</soapenv:Body>"
+        "</soapenv:Envelope>"
+    )
+    return xml, None
+
+
+@api_view(["POST"])
+def add_patient(request):
+    raw_pk = request.data.get("card_pk") if isinstance(request.data, dict) else None
+    if raw_pk is None or isinstance(raw_pk, bool) or not str(raw_pk).isdigit():
+        return _fail("Номер карты не указан")
+    card = Card.objects.select_related("individual").filter(pk=int(raw_pk)).first()
+    if not card:
+        return _fail("Карта не найдена")
+    xml, message = build_add_patient_xml(card)
+    if message:
+        return _fail(message)
+    return HttpResponse(xml, content_type="text/xml; charset=utf-8")
+
+
+def build_get_patient_xml(card):
+    if not card.id_person_mis_uuid:
+        return None, "У карты не заполнен id_person_mis_uuid"
+    guid = (N3_IEMK_GUID or "").strip()
+    id_lpu = (N3_IEMK_ID_LPU or "").strip()
+    if not guid or not id_lpu:
+        return None, "Не заданы N3_IEMK_GUID или N3_IEMK_ID_LPU"
+    xml = (
+        '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" '
+        'xmlns:tem="http://tempuri.org/" '
+        'xmlns:emk="http://schemas.datacontract.org/2004/07/EMKService.Data.Dto">'
+        "<soapenv:Header/>"
+        "<soapenv:Body>"
+        "<tem:GetPatient>"
+        f"{_xml_text('tem:guid', guid)}"
+        f"{_xml_text('tem:idLPU', id_lpu)}"
+        "<tem:patient>"
+        f"{_xml_text('emk:IdPatientMIS', card.id_person_mis_uuid)}"
+        "</tem:patient>"
+        "</tem:GetPatient>"
+        "</soapenv:Body>"
+        "</soapenv:Envelope>"
+    )
+    return xml, None
+
+
+@api_view(["POST"])
+def get_patient(request):
+    raw_pk = request.data.get("card_pk") if isinstance(request.data, dict) else None
+    if raw_pk is None or isinstance(raw_pk, bool) or not str(raw_pk).isdigit():
+        return _fail("Номер карты не указан")
+    card = Card.objects.filter(pk=int(raw_pk)).first()
+    if not card:
+        return _fail("Карта не найдена")
+    xml, message = build_get_patient_xml(card)
     if message:
         return _fail(message)
     return HttpResponse(xml, content_type="text/xml; charset=utf-8")
