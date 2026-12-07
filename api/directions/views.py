@@ -102,6 +102,7 @@ from laboratory.settings import (
     DICOM_DEVICE,
     DESCRIPTIVE_CONFIRM_GROUPS,
     USE_COMBO_ROLE,
+    RESET_CONFIRM_ONLY_BY_AUTHOR,
 )
 from laboratory.utils import current_year, strdateru, strdatetime, strdate, strdatetimeru, strtime, tsdatetime, start_end_year, strfdatetime, current_time, replace_tz
 from pharmacotherapy.models import ProcedureList, ProcedureListTimes, Drugs, FormRelease, MethodsReception
@@ -3175,23 +3176,28 @@ def directions_paraclinic_confirm_reset(request):
         tadp = TADP in iss.research.title
         more_forbidden = "Врач параклиники" not in g and "Врач консультаций" not in g and "Врач стационара" not in g and "t, ad, p" in g
 
-        allow_reset = iss.allow_reset_confirm(request.user) and (not more_forbidden or tadp)
+        if RESET_CONFIRM_ONLY_BY_AUTHOR:
+            allow_reset = iss.allow_reset_confirm(request.user)
+        else:
+            allow_reset = iss.allow_reset_confirm(request.user) and (not more_forbidden or tadp)
 
         if not allow_reset:
-            response["message"] = "Редактирование запрещено. Запросите сброс подтверждения у администратора"
+            denied = iss.reset_confirm_denied_message(request.user)
+            response["message"] = denied or "Редактирование запрещено. Запросите сброс подтверждения у администратора"
             return JsonResponse(response)
 
-        if iss.napravleniye.need_resend_ecp and "Сброс для отправленных в РМИС" not in g:
-            response["message"] = "Редактирование запрещено. В очереди на отправку в РМИС"
-            return JsonResponse(response)
+        if not RESET_CONFIRM_ONLY_BY_AUTHOR:
+            if iss.napravleniye.need_resend_ecp and "Сброс для отправленных в РМИС" not in g:
+                response["message"] = "Редактирование запрещено. В очереди на отправку в РМИС"
+                return JsonResponse(response)
 
-        if iss.napravleniye.result_rmis_send and "Сброс для отправленных в РМИС" not in g:
-            response["message"] = "Редактирование запрещено. Уже отправлен в РМИС"
-            return JsonResponse(response)
+            if iss.napravleniye.result_rmis_send and "Сброс для отправленных в РМИС" not in g:
+                response["message"] = "Редактирование запрещено. Уже отправлен в РМИС"
+                return JsonResponse(response)
 
-        if iss.napravleniye.amd_message and "Сброс для отправленных в РМИС" not in g:
-            response["message"] = "Редактирование запрещено. Ошибки при отрпавле в РМИС - анализ"
-            return JsonResponse(response)
+            if iss.napravleniye.amd_message and "Сброс для отправленных в РМИС" not in g:
+                response["message"] = "Редактирование запрещено. Ошибки при отрпавле в РМИС - анализ"
+                return JsonResponse(response)
 
         if allow_reset:
             predoc = {"fio": iss.doc_confirmation_fio, "pk": iss.doc_confirmation_id, "direction": iss.napravleniye_id}

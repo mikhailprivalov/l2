@@ -46,6 +46,7 @@ from laboratory.settings import (
     NEED_ORDER_DIRECTION_FOR_DEFAULT_HOSPITAL,
     MEDIA_ROOT,
     PARACLINIC_FILE_STORAGE,
+    RESET_CONFIRM_ONLY_BY_AUTHOR,
 )
 from laboratory.celery import app as celeryapp
 from odii.integration import add_task_request, add_task_result
@@ -2402,6 +2403,20 @@ class Napravleniya(models.Model):
 
         return napr_data
 
+    def is_sent_to_rmis_or_egisz(self):
+        """
+        Результат уже принят РМИС или ЕГИСЗ.
+        Очередь и ошибка отправки отправленным статусом не считаются.
+        """
+        if self.result_rmis_send or self.force_rmis_send or self.imported_directions_rmis_send:
+            return True
+        if self.ecp_ok or self.n3_iemk_ok:
+            return True
+        for value in (self.amd_number, self.emdr_id, self.n3_odli_id, self.vi_id):
+            if (value or "").strip():
+                return True
+        return False
+
     @property
     def amd_status(self):
         if self.is_all_confirm():
@@ -2948,11 +2963,43 @@ class Issledovaniya(models.Model):
     def get_analyzer(self):
         return "" if not self.api_app else self.api_app.name
 
+    def _confirm_reset_within_time(self):
+        confirmed_at = int(time.mktime(timezone.localtime(self.time_confirmation).timetuple()))
+        now = int(time.time())
+        limit_seconds = SettingManager.get("lab_reset_confirm_time_min") * 60
+        return now - confirmed_at < limit_seconds
+
+    def reset_confirm_denied_message(self, user: User):
+        if not RESET_CONFIRM_ONLY_BY_AUTHOR:
+            return None
+        from api.stationar.stationar_func import forbidden_edit_dir
+
+        if forbidden_edit_dir(self.napravleniye_id):
+            return "Редактирование запрещено. Запросите сброс подтверждения у администратора"
+        direction = self.napravleniye
+        if direction and direction.is_sent_to_rmis_or_egisz():
+            return "Сброс подтверждения запрещён: документ отправлен в РМИС или ЕГИСЗ"
+        doctor = getattr(user, "doctorprofile", None)
+        if not doctor or self.doc_confirmation_id != doctor.pk:
+            return "Сброс подтверждения может выполнить только врач, который подтвердил документ"
+        minutes = SettingManager.get("lab_reset_confirm_time_min")
+        return f"Сброс подтверждения разрешен в течении {minutes} минут"
+
     def allow_reset_confirm(self, user: User):
         from api.stationar.stationar_func import forbidden_edit_dir
 
         if not self.time_confirmation:
             return False
+        if RESET_CONFIRM_ONLY_BY_AUTHOR:
+            if forbidden_edit_dir(self.napravleniye_id):
+                return False
+            direction = self.napravleniye
+            if direction and direction.is_sent_to_rmis_or_egisz():
+                return False
+            doctor = getattr(user, "doctorprofile", None)
+            if not doctor or self.doc_confirmation_id != doctor.pk:
+                return False
+            return self._confirm_reset_within_time()
         if user.is_superuser:
             return True
         groups = [str(x) for x in user.groups.all()]

@@ -677,7 +677,9 @@ def reset_confirm(request):
             result = {"ok": True}
             Log.log(str(pk), 24, body=predoc, user=request.user.doctorprofile)
         else:
-            result["message"] = f"Сброс подтверждения разрешен в течении {str(SettingManager.get('lab_reset_confirm_time_min'))} минут"
+            denied = iss.reset_confirm_denied_message(request.user)
+            minutes = SettingManager.get("lab_reset_confirm_time_min")
+            result["message"] = denied or f"Сброс подтверждения разрешен в течении {minutes} минут"
     return JsonResponse(result)
 
 

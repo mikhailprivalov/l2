@@ -261,17 +261,11 @@ def _signed_cda(direction):
 
 
 def _template_doctor(doctor):
-    speciality = ""
-    if doctor.specialities_id and doctor.specialities and doctor.specialities.n3_id is not None:
-        speciality = str(doctor.specialities.n3_id)
     return {
         "givenName": doctor.name or "",
         "middleName": doctor.patronymic or "",
         "familyName": doctor.family or "",
-        "idPersonMis": str(doctor.pk),
         "snils": doctor.snils or "",
-        "idSpeciality": speciality,
-        "idPosition": (doctor.n3_id or "").strip(),
     }
 
 
@@ -279,6 +273,12 @@ def build_add_med_record_template_xml(direction):
     cda_b64, doctor_signs, org_sign, message = _signed_cda(direction)
     if message:
         return None, message
+    patient_mis = str(direction.client.id_person_mis_uuid) if direction.client_id and direction.client and direction.client.id_person_mis_uuid else ""
+    document_mis = str(direction.id_document_mis_uuid or "")
+    if not patient_mis:
+        return None, "У карты не заполнен id_person_mis_uuid"
+    if not document_mis:
+        return None, "У направления не заполнен id_document_mis_uuid"
     author = _template_doctor(doctor_signs[-1].executor)
     hospital = doctor_signs[-1].executor.hospital
     id_lpu = (hospital.n3_id or "").strip() if hospital else ""
@@ -293,16 +293,11 @@ def build_add_med_record_template_xml(direction):
     created = ""
     if iss and iss.time_confirmation:
         created = localtime(iss.time_confirmation).isoformat()
-    patient_mis = str(direction.client.id_person_mis_uuid) if direction.client_id and direction.client and direction.client.id_person_mis_uuid else ""
-    document_mis = str(direction.id_document_mis_uuid or "")
-    if not patient_mis:
-        return None, "У карты не заполнен id_person_mis_uuid"
-    if not document_mis:
-        return None, "У направления не заполнен id_document_mis_uuid"
     context = {
         "guid": (N3_IEMK_GUID or "").strip(),
         "idLpu": id_lpu,
         "idPatientMis": patient_mis,
+        "idPersonMis": patient_mis,
         "data": cda_b64,
         "organizationSign": _clean_sign(org_sign.sign_value),
         "personalSigns": [{"sign": _clean_sign(sign.sign_value), "doctor": _template_doctor(sign.executor)} for sign in doctor_signs],
