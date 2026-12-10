@@ -2079,6 +2079,7 @@ def statistic_xls(request):
         title_hospital = "Больницы"
         last_hospital = "Больницы"
         by_summary_sum = {}
+        by_mode_sum = reestr_hospital.empty_mode_totals()
         synonyms = _registry_synonyms_by_hospital(data)
         for i in data:
             parts = None
@@ -2107,6 +2108,14 @@ def statistic_xls(request):
             summary_title = i.summary_title or ""
             tmp_result["summary"] = summary_title
             reestr_hospital.add_summary_total(by_summary_sum, summary_title, amounts["total"])
+            reestr_hospital.add_mode_totals(
+                by_mode_sum,
+                amounts,
+                i.is_cito,
+                i.is_express,
+                i.is_dynamic,
+                reestr_hospital.registry_is_night(local_time),
+            )
             tmp_result["department"] = i.department_title
             tmp_result["doctor_family"] = i.doc_family
             tmp_result["doctor_name"] = i.doc_name
@@ -2128,7 +2137,9 @@ def statistic_xls(request):
         file_title = iri_to_uri(f"Реестр_{title_hospital.replace(' ', '_')}")
         response['Content-Disposition'] = f'attachment; filename="{file_title}_{date_start_o}_{date_end_o}.xls"'
         ws = reestr_hospital.reestr_hospital_base(ws, date_start_o, date_end_o, 'Реестр по Клиникам', with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True)
-        ws = reestr_hospital.reestr_hospital_fill_data(ws, row_report, by_summary_sum, with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True)
+        ws = reestr_hospital.reestr_hospital_fill_data(
+            ws, row_report, by_summary_sum, with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True, mode_totals=by_mode_sum
+        )
 
     elif tp == "reestr-doctor":
         wb = openpyxl.Workbook()

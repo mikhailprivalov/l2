@@ -93,6 +93,34 @@ def add_summary_total(bucket, title, total):
         row["coast"] += total
 
 
+# Порядок колонок отчёта: Цито, Экспресс, Динамика, Ночные.
+REGISTRY_MODE_SUMMARY = (
+    ("Цито", "tarif_cito"),
+    ("Экспресс", "tarif_express"),
+    ("Динамика", "tarif_dynamic"),
+    ("Ночные", "tarif_night"),
+)
+
+
+def empty_mode_totals():
+    return {title: {"count": 0, "coast": 0} for title, _amount_key in REGISTRY_MODE_SUMMARY}
+
+
+def add_mode_totals(bucket, amounts, is_cito, is_express, is_dynamic, is_night):
+    flags = {
+        "Цито": bool(is_cito),
+        "Экспресс": bool(is_express),
+        "Динамика": bool(is_dynamic),
+        "Ночные": bool(is_night),
+    }
+    for title, amount_key in REGISTRY_MODE_SUMMARY:
+        if not flags[title]:
+            continue
+        row = bucket[title]
+        row["count"] += 1
+        row["coast"] += _money((amounts or {}).get(amount_key))
+
+
 def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary=False, with_mode_prices=False, with_comment=False):
     style_border = NamedStyle(name="style_border_ca5")
     bd = Side(style='thin', color="000000")
@@ -152,7 +180,7 @@ def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary
     return ws1
 
 
-def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_fin_source=False, with_summary=False, with_mode_prices=False, with_comment=False):
+def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_fin_source=False, with_summary=False, with_mode_prices=False, with_comment=False, mode_totals=None):
     style_border1 = NamedStyle(name="style_border1")
     bd = Side(style='thin', color="000000")
     style_border1.border = Border(left=bd, top=bd, right=bd, bottom=bd)
@@ -243,5 +271,17 @@ def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_f
             ws1.cell(row=r, column=3).value = f'=IF({count_letter}{r}=0,0,{sum_letter}{r}/{count_letter}{r})'
         ws1.cell(row=r, column=sum_col).value = v.get("coast", "0")
         r += 1
+
+    if mode_totals is not None:
+        for title, _amount_key in REGISTRY_MODE_SUMMARY:
+            stat = mode_totals.get(title) or {"count": 0, "coast": 0}
+            ws1.cell(row=r, column=1).value = title
+            ws1.cell(row=r, column=2).value = stat.get("count", 0)
+            if with_summary:
+                count_letter = get_column_letter(2)
+                sum_letter = get_column_letter(sum_col)
+                ws1.cell(row=r, column=3).value = f'=IF({count_letter}{r}=0,0,{sum_letter}{r}/{count_letter}{r})'
+            ws1.cell(row=r, column=sum_col).value = stat.get("coast", 0)
+            r += 1
 
     return ws1

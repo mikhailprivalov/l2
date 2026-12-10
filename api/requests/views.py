@@ -28,9 +28,6 @@ from slog.models import Log
 
 logger = logging.getLogger(__name__)
 
-ALL_LIST_PAGE_SIZE = 50
-ALLOWED_ALL_LIST_PAGE_SIZES = {50, 100, 150}
-
 
 def _research_fallback_title(research):
     if not research:
@@ -1409,7 +1406,10 @@ def _journal_base_queryset():
 
 def _requests_journal_response(request, directions, offset, limit):
     total = directions.count()
-    directions_list = list(directions[offset : offset + limit])
+    if limit is None:
+        directions_list = list(directions[offset:])
+    else:
+        directions_list = list(directions[offset : offset + limit])
     user_hospital_id = request.user.doctorprofile.get_hospital_id()
     can_cancel_accept = _user_can_cancel_request_accept(request.user)
     rows = [direction_to_all_list_row(direction, user_hospital_id, can_cancel_accept) for direction in directions_list]
@@ -1440,21 +1440,44 @@ def _get_all_list_filter_options(hospital_id=-1):
 @group_required('Журнал заявок')
 def get_requests_all_list(request):
     request_data = json.loads(request.body)
+    hospital_id = request_data.get('hospitalId', -1)
+    try:
+        hospital_id = int(hospital_id)
+    except (TypeError, ValueError):
+        hospital_id = -1
+
+    if request_data.get('optionsOnly'):
+        return JsonResponse(
+            {
+                'rows': [],
+                'total': 0,
+                'maxPeriodDays': get_requests_journal_max_period_days(),
+                **_get_all_list_filter_options(hospital_id),
+            }
+        )
+
     date_type = request_data.get('dateType', 'created')
     date_from = request_data.get('dateFrom')
     date_to = request_data.get('dateTo')
-    hospital_id = request_data.get('hospitalId', -1)
     doctor_id = request_data.get('doctorId', -1)
     statuses = request_data.get('statuses') or []
     sort_by = request_data.get('sortBy', '')
     sort_dir = request_data.get('sortDir', 'desc')
-    offset = request_data.get('offset', 0)
     try:
-        limit = int(request_data.get('limit', ALL_LIST_PAGE_SIZE))
+        offset = int(request_data.get('offset', 0) or 0)
     except (TypeError, ValueError):
-        limit = ALL_LIST_PAGE_SIZE
-    if limit not in ALLOWED_ALL_LIST_PAGE_SIZES:
-        limit = ALL_LIST_PAGE_SIZE
+        offset = 0
+    if offset < 0:
+        offset = 0
+    raw_limit = request_data.get('limit', None)
+    limit = None
+    if raw_limit not in (None, '', 0, '0'):
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            limit = None
+        if limit is not None and limit <= 0:
+            limit = None
 
     raw_direction_number = request_data.get('directionNumber', None)
     if raw_direction_number not in (None, ''):
@@ -1500,6 +1523,9 @@ def get_requests_all_list(request):
         directions = directions.filter(hospital_id=hospital_id)
 
     directions = _apply_doctor_filter(directions, doctor_id, statuses)
+    patient_family = str(request_data.get('patientFamily') or '').strip()
+    if patient_family:
+        directions = directions.filter(client__individual__family__istartswith=patient_family)
     directions = _apply_sort(directions, sort_by, sort_dir, default_order=date_type_orders[date_type])
     return _requests_journal_response(request, directions, offset, limit)
 
