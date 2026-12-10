@@ -128,3 +128,58 @@ async function verifyLookup() {
   console.log('PASS: changed identity, delayed reply, failed lookup, retry and stock opt-out');
 }
 verifyLookup().catch(error=>{console.error(error);process.exitCode=1;});
+
+// Exercise the actual physician selectors and delayed responses using synthetic rows.
+async function doctorJournal() {
+  const page=read('Fill.vue');
+  function between(a,b) {
+    const i=page.indexOf(a), j=page.indexOf(b,i);
+    assert(i>=0 && j>i,a);
+    return page.slice(i,j);
+  }
+  const code=[
+    between('const filterDepartments =','const editor ='),
+    between('const showImageModal =','const resetSettings ='),
+    between('const clearSelection =','const searchByNumber ='),
+    'export {requests, filterDepartments, selectAllDepartments, toggleDepartment, rows, statusFilter, urgentOnly, area, query, choose, preview, requestParams, clearSelection, zoneOf};',
+  ].join('\n');
+  const js=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
+  const forms=[], params=[], state={};
+  const globals={
+    ...dict,ref:value=>({value}),computed:f=>({get value(){return f();}}),
+    selectedHospitalId:{value:1},api:()=>new Promise(resolve=>params.push(resolve)),
+    directionsPoint:{getParaclinicForm:()=>new Promise(resolve=>forms.push(resolve))},
+  };
+  Function('exports',...Object.keys(globals),'let selectionVersion=0,searchVersion=0;\n'+js)(state,...Object.values(globals));
+  const a={id:1,podrzdeleniye:'КТ',research:'КТ грудной клетки',waitFill:true,cito:true};
+  const b={id:2,podrzdeleniye:'МРТ',research:'МРТ коленного сустава',waitFill:true,accepted:true};
+  const c={id:3,podrzdeleniye:'МРТ',research:'Неизвестная услуга',waitFill:false};
+  state.requests.value=[a,b,c];
+  state.filterDepartments.value=['КТ','МРТ'];
+  state.selectAllDepartments();
+  const ids=(...expected)=>assert.deepEqual(state.rows.value.map(x=>x.id),expected);
+  ids(1);
+  state.statusFilter.value='accepted'; ids(2);
+  state.statusFilter.value='done'; ids(3);
+  state.statusFilter.value='all'; ids(1,2,3);
+  state.toggleDepartment('КТ'); ids(1);
+  state.toggleDepartment('КТ'); ids(1,2,3);
+  state.urgentOnly.value=true; ids(1);
+  state.urgentOnly.value=false;
+  state.area.value=state.zoneOf(c); ids(3);
+  state.area.value=''; state.query.value='коленного'; ids(2);
+  state.choose(a);state.choose(b);
+  for(const i of [1,0]) {
+    params[i]({params:{id:i+1}});
+    forms[i]({ok:true,direction:{pk:i+1}});
+    await Promise.resolve();
+  }
+  assert.equal(state.preview.value.direction.pk,2);
+  assert.equal(state.requestParams.value.id,2);
+  state.choose(a);state.clearSelection();
+  params[2]({params:{id:1}});forms[2]({ok:true,direction:{pk:1}});
+  await Promise.resolve();
+  assert.equal(state.preview.value,null);assert.equal(state.requestParams.value,null);
+  console.log('PASS: physician queue, CITO, departments, unknown area, delayed and cleared details');
+}
+doctorJournal().catch(error=>{console.error(error);process.exitCode=1;});
