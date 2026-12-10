@@ -29,7 +29,6 @@ from slog.models import Log
 logger = logging.getLogger(__name__)
 
 
-
 def _research_fallback_title(research):
     if not research:
         return ""
