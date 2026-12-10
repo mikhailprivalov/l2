@@ -5,6 +5,7 @@
         <div
           class="panel-body"
           style="overflow: visible;"
+          @keyup.enter="search"
         >
           <div class="row">
             <div class="col-xs-6">
@@ -34,16 +35,7 @@
                     class="form-control"
                     inputmode="numeric"
                     autocomplete="off"
-                    @keyup.enter="searchByDirectionNumber"
                   >
-                  <button
-                    type="button"
-                    class="filter-line__number-btn"
-                    title="Найти"
-                    @click="searchByDirectionNumber"
-                  >
-                    <i class="fa fa-check" />
-                  </button>
                 </div>
                 <span class="filter-line__label filter-pair__c4">Пациент</span>
                 <div class="filter-line__patient filter-pair__c5">
@@ -90,30 +82,14 @@
                     @click.prevent="resetFilters"
                   >Сбросить</a>
                 </div>
-                <div class="filters-pagination">
-                  <select
-                    v-model.number="pageSize"
-                    class="form-control page-size-select"
-                  >
-                    <option
-                      v-for="size in pageSizeOptions"
-                      :key="size"
-                      :value="size"
-                    >
-                      {{ size }}
-                    </option>
-                  </select>
-                  <Paginate
-                    v-model="page"
-                    :page-count="pages"
-                    :page-range="2"
-                    :margin-pages="1"
-                    :click-handler="load"
-                    prev-text="Назад"
-                    next-text="Вперёд"
-                    container-class="pagination"
-                  />
-                </div>
+                <button
+                  type="button"
+                  class="btn filters-search-btn"
+                  :disabled="loading"
+                  @click="search"
+                >
+                  Найти
+                </button>
               </div>
             </div>
           </div>
@@ -122,13 +98,13 @@
     </div>
 
     <div
-      v-if="loading && !loaded"
+      v-if="loading"
       class="not-loaded"
     >
       Загрузка...
     </div>
     <div
-      v-else
+      v-else-if="searched"
       class="data"
     >
       <table class="table table-bordered table-condensed table-hover table-list">
@@ -184,7 +160,7 @@
         </thead>
         <tbody>
           <tr
-            v-for="row in filteredRows"
+            v-for="row in rows"
             :key="row.id"
             :class="{ 'row-cito': row.cito }"
           >
@@ -250,7 +226,7 @@
               </div>
             </td>
           </tr>
-          <tr v-if="filteredRows.length === 0">
+          <tr v-if="rows.length === 0">
             <td
               colspan="9"
               class="text-center"
@@ -260,32 +236,6 @@
           </tr>
         </tbody>
       </table>
-      <div class="pagination-row">
-        <div class="pagination-controls">
-          <select
-            v-model.number="pageSize"
-            class="form-control page-size-select"
-          >
-            <option
-              v-for="size in pageSizeOptions"
-              :key="size"
-              :value="size"
-            >
-              {{ size }}
-            </option>
-          </select>
-          <Paginate
-            v-model="page"
-            :page-count="pages"
-            :page-range="4"
-            :margin-pages="2"
-            :click-handler="load"
-            prev-text="Назад"
-            next-text="Вперёд"
-            container-class="pagination"
-          />
-        </div>
-      </div>
       <div class="founded">
         Найдено записей: <strong>{{ total }}</strong>
       </div>
@@ -301,9 +251,7 @@ import {
   watch,
 } from 'vue';
 import moment from 'moment';
-import _ from 'lodash';
 import Treeselect from '@riophae/vue-treeselect';
-import Paginate from 'vuejs-paginate';
 import '@riophae/vue-treeselect/dist/vue-treeselect.css';
 
 import DateRange from '@/ui-cards/DateRange.vue';
@@ -330,8 +278,6 @@ interface JournalRow {
   canHide: boolean;
   canCancelAccept?: boolean;
 }
-
-const pageSizeOptions = [50, 100, 150];
 
 type SortField = 'created' | 'accepted' | 'confirmed' | 'status';
 type SortDir = 'asc' | 'desc';
@@ -362,17 +308,25 @@ const hospitals = ref<FilterOption[]>([{ id: -1, label: 'Все' }]);
 const doctors = ref<FilterOption[]>([{ id: -1, label: 'Все' }]);
 const rows = ref<JournalRow[]>([]);
 const total = ref(0);
-const page = ref(1);
-const pageSize = ref(50);
 const patientQuery = ref('');
 const directionNumber = ref('');
 const sortBy = ref<SortField | ''>('');
 const sortDir = ref<SortDir>('desc');
-const loaded = ref(false);
+const searched = ref(false);
 const loading = ref(false);
 const togglingId = ref<number | null>(null);
 
-const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
+interface SearchPayload {
+  hospitalId: number;
+  doctorId: number;
+  statuses: string[];
+  directionNumber?: number;
+  dateFrom?: string;
+  dateTo?: string;
+  patientFamily?: string;
+}
+
+const searchPayload = ref<SearchPayload | null>(null);
 
 const parsedDirectionNumber = computed((): number | null | false => {
   const raw = directionNumber.value.trim();
@@ -387,19 +341,6 @@ const parsedDirectionNumber = computed((): number | null | false => {
     return false;
   }
   return value;
-});
-
-const filteredRows = computed(() => {
-  if (typeof parsedDirectionNumber.value === 'number') {
-    return rows.value;
-  }
-  const query = patientQuery.value.trim().toLocaleLowerCase('ru');
-  if (!query) {
-    return rows.value;
-  }
-  return rows.value.filter((row) => (
-    row.patient.toLocaleLowerCase('ru').startsWith(query)
-  ));
 });
 
 const getDescriptiveHref = (pk: number) => (
@@ -458,57 +399,62 @@ const clampDateRange = (): boolean => {
   return true;
 };
 
-const isDateRangeValid = () => {
-  const from = moment(dateRange.value[0], 'DD.MM.YYYY', true);
-  const to = moment(dateRange.value[1], 'DD.MM.YYYY', true);
-  return from.isValid() && to.isValid();
+const applyFilterOptions = (response: {
+  maxPeriodDays?: number;
+  hospitals?: FilterOption[];
+  doctors?: FilterOption[];
+}) => {
+  if (response.maxPeriodDays) {
+    maxPeriodDays.value = response.maxPeriodDays;
+  }
+  if (response.hospitals) {
+    hospitals.value = response.hospitals;
+  }
+  if (response.doctors) {
+    doctors.value = response.doctors;
+  }
 };
 
-const load = async (targetPage = 1) => {
-  const directionPk = parsedDirectionNumber.value;
-  const searchByNumber = typeof directionPk === 'number';
+const loadOptions = async () => {
+  try {
+    const response = await api('requests/all-list', {
+      optionsOnly: true,
+      hospitalId: filters.value.hospitalId,
+    });
+    if (response.error) {
+      notify.error(response.error);
+      return;
+    }
+    applyFilterOptions(response);
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('Ошибка загрузки фильтров журнала заявок:', error);
+  }
+};
 
-  if (!searchByNumber && !isDateRangeValid()) {
+const load = async () => {
+  if (!searchPayload.value) {
     return;
   }
 
-  const payload: Record<string, unknown> = {
-    hospitalId: filters.value.hospitalId,
-    doctorId: filters.value.doctorId,
-    statuses: selectedStatuses.value,
-    sortBy: sortBy.value,
-    sortDir: sortDir.value,
-    offset: (targetPage - 1) * pageSize.value,
-    limit: pageSize.value,
-  };
-
-  if (searchByNumber) {
-    payload.directionNumber = directionPk;
-  } else {
-    payload.dateFrom = moment(dateRange.value[0], 'DD.MM.YYYY').format('DD.MM.YYYY');
-    payload.dateTo = moment(dateRange.value[1], 'DD.MM.YYYY').format('DD.MM.YYYY');
-  }
-
-  page.value = targetPage;
   loading.value = true;
 
   try {
-    const response = await api('requests/all-list', payload);
+    const response = await api('requests/all-list', {
+      ...searchPayload.value,
+      sortBy: sortBy.value,
+      sortDir: sortDir.value,
+    });
 
     if (response.error) {
       notify.error(response.error);
       return;
     }
 
-    if (response.maxPeriodDays) {
-      maxPeriodDays.value = response.maxPeriodDays;
-    }
-
+    applyFilterOptions(response);
     rows.value = response.rows || [];
     total.value = response.total || 0;
-    hospitals.value = response.hospitals || [{ id: -1, label: 'Все' }];
-    doctors.value = response.doctors || [{ id: -1, label: 'Все' }];
-    loaded.value = true;
+    searched.value = true;
   } catch (error) {
     notify.error('Ошибка загрузки журнала заявок');
     // eslint-disable-next-line no-console
@@ -518,6 +464,52 @@ const load = async (targetPage = 1) => {
   }
 };
 
+const search = () => {
+  const directionPk = parsedDirectionNumber.value;
+  if (directionPk === false) {
+    notify.error('Некорректный номер');
+    return;
+  }
+
+  const searchByNumber = typeof directionPk === 'number';
+  if (!searchByNumber) {
+    const from = moment(dateRange.value[0], 'DD.MM.YYYY', true);
+    const to = moment(dateRange.value[1], 'DD.MM.YYYY', true);
+    if (!from.isValid() || !to.isValid()) {
+      return;
+    }
+    const start = from.isAfter(to) ? to : from;
+    const end = from.isAfter(to) ? from : to;
+    if (end.diff(start, 'days') > maxPeriodDays.value) {
+      clampDateRange();
+      return;
+    }
+    if (from.isAfter(to)) {
+      dateRange.value = [start.format('DD.MM.YYYY'), end.format('DD.MM.YYYY')];
+    }
+  }
+
+  const payload: SearchPayload = {
+    hospitalId: filters.value.hospitalId,
+    doctorId: filters.value.doctorId,
+    statuses: [...selectedStatuses.value],
+  };
+  if (searchByNumber) {
+    payload.directionNumber = directionPk;
+  } else {
+    const [dateFrom, dateTo] = dateRange.value;
+    payload.dateFrom = dateFrom;
+    payload.dateTo = dateTo;
+    const patientFamily = patientQuery.value.trim();
+    if (patientFamily) {
+      payload.patientFamily = patientFamily;
+    }
+  }
+
+  searchPayload.value = payload;
+  load();
+};
+
 const toggleSort = (field: SortField) => {
   if (sortBy.value === field) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
@@ -525,29 +517,9 @@ const toggleSort = (field: SortField) => {
     sortBy.value = field;
     sortDir.value = 'asc';
   }
-  load(1);
-};
-
-const debouncedLoad = _.debounce(() => {
-  load(1);
-}, 300);
-
-const searchByDirectionNumber = () => {
-  if (parsedDirectionNumber.value === false) {
-    return;
+  if (searched.value) {
+    load();
   }
-  debouncedLoad.cancel();
-  load(1);
-};
-
-const onFiltersChange = () => {
-  if (typeof parsedDirectionNumber.value === 'number') {
-    return;
-  }
-  if (clampDateRange()) {
-    return;
-  }
-  debouncedLoad();
 };
 
 const resetFilters = () => {
@@ -561,6 +533,10 @@ const resetFilters = () => {
     hospitalId: -1,
     doctorId: -1,
   };
+  searchPayload.value = null;
+  rows.value = [];
+  total.value = 0;
+  searched.value = false;
 };
 
 const cancelAccept = async (row: JournalRow) => {
@@ -572,7 +548,7 @@ const cancelAccept = async (row: JournalRow) => {
     });
     if (response.ok) {
       notify.ok('Принятие заявки отменено');
-      await load(page.value);
+      await load();
       return;
     }
     notify.error(response.message || 'Нельзя отменить принятие');
@@ -592,7 +568,7 @@ const toggleRequestCancel = async (row: JournalRow) => {
     const response = await api('directions/cancel', { pk: row.id });
     if (response.ok) {
       notify.ok(wasHidden ? 'Заявка возвращена в работу' : 'Заявка скрыта');
-      await load(page.value);
+      await load();
       return;
     }
     if (response.forbidden) {
@@ -609,27 +585,19 @@ const toggleRequestCancel = async (row: JournalRow) => {
   }
 };
 
-watch(selectedStatuses, onFiltersChange, { deep: true });
+watch(dateRange, () => {
+  clampDateRange();
+}, { deep: true });
 watch(() => filters.value.hospitalId, (newHospitalId, oldHospitalId) => {
-  if (newHospitalId !== oldHospitalId) {
-    filters.value.doctorId = -1;
-  }
-  onFiltersChange();
-});
-watch(() => filters.value.doctorId, onFiltersChange);
-watch(dateRange, onFiltersChange, { deep: true });
-watch(directionNumber, () => {
-  if (parsedDirectionNumber.value === false) {
+  if (newHospitalId === oldHospitalId) {
     return;
   }
-  debouncedLoad();
-});
-watch(pageSize, () => {
-  load(1);
+  filters.value.doctorId = -1;
+  loadOptions();
 });
 
 onMounted(() => {
-  load(1);
+  loadOptions();
 });
 </script>
 
@@ -761,22 +729,8 @@ $filter-label-width: 82px;
       min-width: 0;
       height: 34px;
       border-left: none;
-      border-radius: 0;
+      border-radius: 0 4px 4px 0;
     }
-  }
-
-  &__number-btn {
-    flex: 0 0 34px;
-    width: 34px;
-    height: 34px;
-    margin: 0;
-    padding: 0;
-    border: 1px solid #ccc;
-    border-left: none;
-    border-radius: 0 4px 4px 0;
-    background: #fff;
-    color: #555;
-    line-height: 32px;
   }
 
   &__date {
@@ -849,31 +803,21 @@ $filter-label-width: 82px;
   }
 }
 
-.filters-pagination {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
+.filters-search-btn {
   flex: 0 0 auto;
-  white-space: nowrap;
+  height: 34px;
+  padding: 6px 16px;
+  background-color: #049372;
+  border-color: #049372;
+  color: #fff;
 
-  :deep(.pagination) {
-    margin: 0;
-
-    > li > a,
-    > li > span {
-      padding: 4px 8px;
-      font-size: 12px;
-    }
+  &:hover,
+  &:focus,
+  &:active {
+    background-color: #037a60;
+    border-color: #037a60;
+    color: #fff;
   }
-}
-
-.page-size-select {
-  width: auto;
-  min-width: 58px;
-  height: 26px;
-  padding: 2px 6px;
-  flex: 0 0 auto;
 }
 
 .status-filters {
@@ -909,24 +853,6 @@ $filter-label-width: 82px;
 
 .data {
   margin-top: 4px;
-}
-
-.pagination-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  margin-top: 8px;
-  margin-bottom: 4px;
-}
-
-.pagination-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-
-  :deep(.pagination) {
-    margin: 0;
-  }
 }
 
 .founded {
