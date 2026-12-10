@@ -3,8 +3,8 @@
 Выполните команды из каталога `l2-frontend` после установки зависимостей.
 
 ```bash
-node tests/request-areas/check-areas.cjs
-node tests/request-areas/request-flow.cjs
+node scripts/request-areas/check-areas.cjs
+node scripts/request-areas/request-flow.cjs
 VUE_APP_REQUEST_AREAS=on yarn build_prod
 ```
 
