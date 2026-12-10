@@ -4,9 +4,8 @@
       <template #left>
         <TopBottomLayout :top-height-px="200">
           <template #top>
-            <PatientCompactPicker
+            <AreaPatientPicker
               v-model="cardId"
-              plain-new-card-names
               :title-for-base="'Пациент'"
               @base="onPatientBase"
             />
@@ -86,21 +85,37 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import {
+  provide, reactive, ref, watch,
+} from 'vue';
 import moment from 'moment';
 
 import PageInnerLayout from '@/layouts/PageInnerLayout.vue';
 import TwoSidedLayout from '@/layouts/TwoSidedLayout.vue';
 import TopBottomLayout from '@/layouts/TopBottomLayout.vue';
-import PatientCompactPicker from '@/ui-cards/PatientCompactPicker.vue';
 import useLoader from '@/hooks/useLoader';
 import useNotify from '@/hooks/useNotify';
 import api from '@/api';
 
+import type { Directory } from './regions';
+import AreaPatientPicker from './AreaPatientPicker.vue';
 import ResearchesPicker from './ResearchesPicker.vue';
 import RequestImageBinding from '../RequestCreation/RequestImageBinding.vue';
 import RequestHistory from './RequestHistory.vue';
 import RequestFields from '../RequestCreation/RequestFields.vue';
+
+// Share the directory with both the new request and its details dialog.
+const areaCatalog = reactive({
+  directory: {} as Directory,
+  failed: false,
+  async reload() {
+    const response = await api('request-areas/catalog');
+    areaCatalog.failed = !response?.directory;
+    areaCatalog.directory = response?.directory || {};
+  },
+});
+provide('areaCatalog', areaCatalog);
+areaCatalog.reload();
 
 const areasActive = ref(true);
 const cardId = ref(null);

@@ -256,7 +256,6 @@
     <L2CardCreate
       v-if="editorPk !== -2"
       :card_pk="editorPk"
-      :plain-new-card-names="props.plainNewCardNames"
       :base_pk="base"
     />
   </div>
@@ -292,10 +291,6 @@ interface SuggestsState {
 }
 
 const props = defineProps({
-  plainNewCardNames: {
-    type: Boolean,
-    default: false,
-  },
   search_results: {
     default: 'false',
     type: String,

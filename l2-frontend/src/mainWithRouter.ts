@@ -4,7 +4,7 @@ import VueMeta from 'vue-meta';
 import { POSITION } from 'vue-toastification/src/ts/constants';
 
 import App from '@/App.vue';
-import { pages as areaPages, enabled as showAreas } from '@/pages/RequestAreas/navigation';
+import { registerAreaRoutes } from '@/pages/RequestAreas/navigation';
 
 import registerHooks from './registerHooks';
 import registerVue from './registerVue';
@@ -961,10 +961,6 @@ const router = new Router({
         groups: ['Заполнение заявок'],
       },
     },
-    ...(showAreas ? [
-      { ...areaPages[0], component: () => import('@/pages/RequestAreas/Create.vue') },
-      { ...areaPages[1], component: () => import('@/pages/RequestAreas/Fill.vue') },
-    ] : []),
     {
       path: '/ui/requests-journal',
       name: 'requests_journal',
@@ -981,6 +977,8 @@ const router = new Router({
     },
   ],
 });
+
+registerAreaRoutes(router);
 
 router.beforeEach(async (to, from, next) => {
   if (to.path === from.path && to.hash !== from.hash) {

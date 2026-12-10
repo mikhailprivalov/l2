@@ -1,5 +1,4 @@
 import { Menu } from '@/types/menu';
-import { withAreaButtons } from '@/pages/RequestAreas/navigation';
 import userPoint from '@/api/user-point';
 
 import * as mutationTypes from '../mutation-types';
@@ -99,9 +98,7 @@ const mutations = {
     state.menu = {
       version: data.version,
       region: data.region,
-      buttons: withAreaButtons(
-        data.buttons.map(b => (['/mainmenu', '/mainmenu/'].includes(b.url) ? { ...b, url: '/ui/menu' } : b)),
-      ),
+      buttons: data.buttons.map(b => (['/mainmenu', '/mainmenu/'].includes(b.url) ? { ...b, url: '/ui/menu' } : b)),
     };
   },
   [mutationTypes.SET_DIRECTIVE_FROM](state, { directive_from: directiveFrom }) {

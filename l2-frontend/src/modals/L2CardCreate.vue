@@ -29,23 +29,7 @@
             <div class="row-t">
               Фамилия
             </div>
-            <div
-              v-if="manualRegistration"
-              class="input-group"
-            >
-              <input
-                v-model="card.family"
-                type="text"
-                class="form-control type-ahead-select taller"
-                aria-label="Фамилия"
-                autocomplete="off"
-                spellcheck="false"
-                maxlength="36"
-                @keydown.enter.prevent="focusNextCardField"
-              >
-            </div>
             <TypeAhead
-              v-else
               ref="f"
               v-model="card.family"
               :delay-time="100"
@@ -64,23 +48,7 @@
             <div class="row-t">
               Имя
             </div>
-            <div
-              v-if="manualRegistration"
-              class="input-group"
-            >
-              <input
-                v-model="card.name"
-                type="text"
-                class="form-control type-ahead-select taller"
-                aria-label="Имя"
-                autocomplete="off"
-                spellcheck="false"
-                maxlength="36"
-                @keydown.enter.prevent="focusNextCardField"
-              >
-            </div>
             <TypeAhead
-              v-else
               ref="n"
               v-model="card.name"
               :delay-time="100"
@@ -99,23 +67,7 @@
             <div class="row-t">
               Отчество
             </div>
-            <div
-              v-if="manualRegistration"
-              class="input-group"
-            >
-              <input
-                v-model="card.patronymic"
-                type="text"
-                class="form-control type-ahead-select taller"
-                aria-label="Отчество"
-                autocomplete="off"
-                spellcheck="false"
-                maxlength="36"
-                @keydown.enter.prevent="focusNextCardField"
-              >
-            </div>
             <TypeAhead
-              v-else
               ref="pn"
               v-model="card.patronymic"
               :delay-time="100"
@@ -177,7 +129,6 @@
             style="cursor: pointer"
           >
             <input
-              :disabled="manualRegistration && (!matchChecked || !individuals.length)"
               :checked="card.new_individual || (individuals && individuals.length === 0)"
               type="checkbox"
               @click="toggleNewIndividual"
@@ -186,16 +137,8 @@
           </label>
         </div>
         <div class="col-xs-6">
-          <button
-            v-if="manualRegistration && matchFailed"
-            type="button"
-            class="btn btn-link"
-            @click="individuals_search_main"
-          >
-            Поиск не удался. Повторить
-          </button>
           <div
-            v-else-if="loading || (manualRegistration && valid && !matchChecked)"
+            v-if="loading"
             class="info-row"
           >
             Поиск пациентов в {{ system }}
@@ -1299,7 +1242,7 @@
         </div>
         <div class="col-xs-3">
           <button
-            :disabled="!canSaveCard"
+            :disabled="!valid"
             class="btn btn-primary-nb btn-blue-nb"
             type="button"
             @click="save()"
@@ -1309,7 +1252,7 @@
         </div>
         <div class="col-xs-4">
           <button
-            :disabled="!canSaveCard"
+            :disabled="!valid"
             class="btn btn-primary-nb btn-blue-nb"
             type="button"
             @click="save_hide_modal"
@@ -1359,10 +1302,6 @@ export default {
     AddressFiasField,
   },
   props: {
-    plainNewCardNames: {
-      type: Boolean,
-      default: false,
-    },
     card_pk: {
       type: Number,
       required: true,
@@ -1448,9 +1387,6 @@ export default {
       agent_card_selected: null,
       agent_doc: '',
       agent_clear: false,
-      matchChecked: false,
-      matchFailed: false,
-      matchRevision: 0,
       loading: false,
       loaded: false,
       new_card_num: '',
@@ -1459,19 +1395,6 @@ export default {
     };
   },
   computed: {
-    manualRegistration() {
-      return this.plainNewCardNames && this.card_pk === -1;
-    },
-    registrationIdentity() {
-      if (!this.manualRegistration) return null;
-      const {
-        family, name, patronymic, birthday,
-      } = this.card;
-      return JSON.stringify([family, name, patronymic, birthday]);
-    },
-    canSaveCard() {
-      return this.valid && (!this.manualRegistration || this.matchChecked);
-    },
     system() {
       return this.$systemTitle();
     },
@@ -1569,18 +1492,6 @@ export default {
     },
   },
   watch: {
-    registrationIdentity() {
-      // A negative lookup only applies to the exact name and birth date checked.
-      this.matchRevision += 1;
-      if (!this.manualRegistration) return;
-      this.matchChecked = false;
-      this.matchFailed = false;
-      this.loading = false;
-      this.individuals = [];
-      this.card.individual = -1;
-      this.card.new_individual = false;
-      this.individuals_search();
-    },
     sex() {
       let s = swapLayouts((this.card.sex || '').toLowerCase());
       if (s.length > 1) {
@@ -1617,7 +1528,7 @@ export default {
     individuals: {
       deep: true,
       handler(nv) {
-        if (!this.manualRegistration && nv.length === 0) {
+        if (nv.length === 0) {
           this.card.new_individual = true;
         }
       },
@@ -1736,7 +1647,7 @@ export default {
           return;
         }
       }
-      if (!this.canSaveCard) {
+      if (!this.valid) {
         return;
       }
       if (this.allowDigitsInFamily && !(this.card.name || '').trim()) {
@@ -1868,12 +1779,6 @@ export default {
       }
       this.document.who_give = item;
     },
-    focusNextCardField(event: KeyboardEvent) {
-      const field = event.target;
-      if (event.isComposing || !(field instanceof HTMLInputElement) || !field.form) return;
-      const inputs = Array.from(field.form.querySelectorAll<HTMLInputElement>('input:not([type="hidden"])'));
-      inputs[inputs.indexOf(field) + 1]?.focus();
-    },
     onHit(name, noNext) {
       return (item, t) => {
         if (t.$el) {
@@ -1913,14 +1818,13 @@ export default {
     }, 500),
     async individuals_search_main() {
       const nameForSearch = (this.card.name || '').trim() || (this.allowDigitsInFamily ? '-' : '');
-      if (!this.valid || this.card_pk !== -1 || this.card.family === '' || nameForSearch === '') return;
-      const manual = this.manualRegistration;
-      if (manual ? (this.matchChecked || this.loading) : this.card.new_individual) return;
+      if (!this.valid || this.card_pk !== -1 || this.card.family === '' || nameForSearch === '' || this.card.new_individual) {
+        return;
+      }
 
-      const revision = this.matchRevision;
-      this.matchFailed = false;
       this.loading = true;
-      const response = await patientsPoint.individualsSearch({
+
+      const { result, forced_gender: forcedGender } = await patientsPoint.individualsSearch({
         ...this.card,
         name: nameForSearch,
       }, [
@@ -1928,22 +1832,11 @@ export default {
         'name',
         'patronymic',
         'birthday',
-      ]).catch((error) => {
-        if (!manual) throw error;
-        return {};
-      });
-      if (manual && revision !== this.matchRevision) return;
-      const { result, forced_gender: forcedGender } = response || {};
-      if (manual && !Array.isArray(result)) {
-        this.loading = false;
-        this.matchFailed = true;
-        return;
-      }
+      ]);
 
       this.individuals = result;
       this.card.individual = result.length === 0 ? -1 : result[0].pk;
       this.card.new_individual = result.length === 0;
-      if (manual) this.matchChecked = true;
       if (forcedGender) {
         this.card.sex = forcedGender;
       }

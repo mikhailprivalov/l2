@@ -575,12 +575,10 @@ import directionsPoint from '@/api/directions-point';
 import useNotify from '@/hooks/useNotify';
 import { useStore } from '@/store';
 
-import {
-  classify, normalize, ordered, OTHER,
-} from './regions';
+import { areasOf, normalize, sortedAreas } from './regions';
 import type { Request as BaseRequest } from '../RequestsFill/RequestCard.vue';
 
-type Request = BaseRequest & { acceptedBy?: string; acceptedAt?: string };
+type Request = BaseRequest & { areas?: string[]; acceptedBy?: string; acceptedAt?: string };
 type Row = {
   pk: number;
   pacs?: string;
@@ -697,11 +695,10 @@ const numberToSearch = ref<string>('');
 const area = ref('');
 const query = ref('');
 const urgentOnly = ref(false);
-const zoneOf = (row: Request) => classify(normalize(row.research))?.zone || OTHER;
 const areas = computed(() => {
-  const present = new Set(requests.value.map(zoneOf));
-  if (area.value) present.add(area.value);
-  return [...ordered, OTHER].filter(name => present.has(name));
+  const present = requests.value.flatMap(areasOf);
+  if (area.value) present.push(area.value);
+  return sortedAreas(present);
 });
 const stateOf = (r: Request): 'new' | 'accepted' | 'done' => {
   if (!r.waitFill) return 'done';
@@ -733,8 +730,8 @@ const filtered = computed(() => {
   return requests.value.filter(r => {
     if (filterDepartments.value.length && !isDepartmentSelected(r.podrzdeleniye || '-')) return false;
     if (urgentOnly.value && !r.cito) return false;
-    if (area.value && zoneOf(r) !== area.value) return false;
-    const text = normalize([r.id, r.patient, r.family, r.research, r.clinic].join(' '));
+    if (area.value && !areasOf(r).includes(area.value)) return false;
+    const text = normalize([r.id, r.patient, r.family, r.research, r.clinic, ...areasOf(r)].join(' '));
     return words.every(w => text.includes(w));
   });
 });
@@ -802,12 +799,13 @@ const loadAllRequests = async () => {
   const [dateFrom, dateTo] = dateRange.value;
   const hospitalId = selectedHospitalId.value;
   try {
-    const results = await Promise.all([false, true].map(isDone => api('requests/by-status', {
+    const results = await Promise.all([false, true].map(isDone => api('request-areas/by-status', {
       dateFrom, dateTo, hospitalId, isDone,
     })));
     if (version !== listVersion || hospitalId !== selectedHospitalId.value) return;
     if (results.some(res => !Array.isArray(res?.rows) || res.error)) {
-      listError.value = results.find(res => res?.error)?.error || 'Журнал не обновился. Проверьте соединение.';
+      listError.value = results.find(res => res?.error)?.error
+        || 'Журнал не обновился. Проверьте подключение модуля областей или откройте штатный журнал.';
       return;
     }
     const unique = new Map<number, Request>();
@@ -878,7 +876,7 @@ const searchByNumber = async () => {
   clearSelection();
   const version = searchVersion;
   const hospitalId = selectedHospitalId.value;
-  const result = await api('requests/by-number', { number: numberToSearch.value, hospitalId });
+  const result = await api('request-areas/by-number', { number: numberToSearch.value, hospitalId });
   if (version !== searchVersion || hospitalId !== selectedHospitalId.value || editing.value || busy.value) return;
   if (result?.request) {
     choose(result.request);
@@ -914,7 +912,7 @@ const setAccepted = async (accept: boolean) => {
     if (version !== selectionVersion || hospitalId !== selectedHospitalId.value) return;
     if (!result?.ok) {
       notify.error(result?.message || 'Л2 не подтвердила изменение статуса.');
-      const fresh = await api('requests/by-number', { number: String(r.id), hospitalId });
+      const fresh = await api('request-areas/by-number', { number: String(r.id), hospitalId });
       if (version === selectionVersion && hospitalId === selectedHospitalId.value && fresh?.request?.id === r.id) {
         selectedRequest.value = fresh.request;
       }

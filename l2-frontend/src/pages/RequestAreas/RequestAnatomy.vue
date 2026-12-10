@@ -18,6 +18,19 @@
     </div>
     <div class="choices">
       <div
+        v-if="areaCatalog.failed"
+        class="hint"
+        role="alert"
+      >
+        Справочник областей недоступен. Поиск по услугам работает.
+        <button
+          type="button"
+          @click="areaCatalog.reload()"
+        >
+          Повторить
+        </button>
+      </div>
+      <div
         v-if="chosen && !editing"
         class="chosen"
         role="status"
@@ -103,50 +116,11 @@
 
 <script lang="ts">
 import {
-  classify, normalize, ordered, OTHER,
+  describe, normalize, OTHER, sortedAreas,
 } from './regions';
 
 const ALL = 'Все области';
 const FAV = '★ Избранное';
-
-const aliases: [RegExp, string][] = [
-  [/грудн\S* клетк|флюорогр/, 'огк легкие'],
-  [/брюшн|живот/, 'обп живот'],
-  [/малого таза|малый таз/, 'омт'],
-  [/забрюш/, 'зп забрюшинка'],
-  [/пазух/, 'ппн пнн синусы'],
-  [/головн\S* мозг/, 'гм головной мозг'],
-  [/контраст|болюс/, 'ку усиление болюс'],
-  [/брюшн.*таз|таз.*брюшн/, 'обп омт'],
-  [/височно нижнечелюст/, 'внчс'],
-  [/шейно\S* отдел/, 'шоп'],
-  [/грудно\S* отдел/, 'гоп'],
-  [/пояснич/, 'поп пкоп поясница'],
-  [/коленн/, 'колено'],
-  [/плечев|плеча/, 'плечо'],
-  [/локтев/, 'локоть'],
-  [/тазобедрен/, 'тбс'],
-  [/предстательн/, 'простата'],
-  [/ангиограф|артери/, 'сосуды ангио'],
-  [/брахиоцефал/, 'бца'],
-  [/холангио/, 'мрхпг'],
-  [/молочн/, 'маммография ммг'],
-  [/глазниц|орбит/, 'орбиты глазница'],
-];
-
-function describe(row) {
-  const names = [row.full_title, row.hospitalTitle, row.title, row.short_title].map(normalize);
-  const match = names.map(classify).find(Boolean);
-  const zone = match?.zone || OTHER;
-  const group = match?.group || OTHER;
-  const title = String(row.hospitalTitle || '').trim() || row.full_title || row.title || row.short_title || 'Без названия';
-  const code = String(row.internal_code || '').trim() || (`ID ${row.pk}`);
-  const terms = normalize([...names, code, row.code, group].join(' '));
-  const hints = aliases.filter(([pattern]) => pattern.test(terms)).map(([, hint]) => hint);
-  return {
-    pk: row.pk, title, code, zone, group, terms: [terms, ...hints].join(' '),
-  };
-}
 
 function loadStars(scope) {
   if (!scope) return [];
@@ -160,6 +134,7 @@ function loadStars(scope) {
 
 export default {
   name: 'RequestAnatomy',
+  inject: ['areaCatalog'],
   props: {
     editing: Boolean,
     rows: { type: Array, required: true },
@@ -175,28 +150,32 @@ export default {
   computed: {
     catalog() {
       // Only the live, already filtered L2 rows can supply a selectable pk.
-      return this.rows.map(describe);
+      const items = this.rows.map(row => describe(row, this.areaCatalog.directory));
+      const counts = new Map<string, number>();
+      items.forEach(item => counts.set(item.code, (counts.get(item.code) || 0) + 1));
+      return items.map(item => (counts.get(item.code) > 1 ? { ...item, code: `${item.code} · ID ${item.pk}` } : item));
     },
     assignedId() {
       if (!this.editing) return null;
       return this.catalog.find(item => this.selected.includes(item.pk))?.pk || null;
     },
     chosen() {
-      return this.current ? describe(this.current) : this.catalog.find(item => this.selected.includes(item.pk));
+      if (this.current) {
+        return this.catalog.find(item => item.pk === this.current.pk) || describe(this.current, this.areaCatalog.directory);
+      }
+      return this.catalog.find(item => this.selected.includes(item.pk));
     },
     term() {
       return normalize(this.query);
     },
     zones() {
-      const counts = new Map();
+      const counts = new Map<string, number>();
       this.catalog.forEach(item => counts.set(item.zone, (counts.get(item.zone) || 0) + 1));
-      const names = ordered.filter(name => counts.has(name));
       const fixed = [
         { name: FAV, count: this.catalog.filter(item => this.isStarred(item.pk)).length },
         { name: ALL, count: this.catalog.length },
       ];
-      const regular = names.filter(name => name !== OTHER);
-      if (counts.has(OTHER)) regular.push(OTHER);
+      const regular = sortedAreas([...counts.keys()]);
       return fixed.concat(regular.map(name => ({ name, count: counts.get(name) })));
     },
     activeZone() {
@@ -219,7 +198,8 @@ export default {
     groups() {
       const grouped = new Map();
       this.visibleRows.forEach(item => {
-        const name = this.flat ? ALL : item.group;
+        const label = this.activeZone === ALL && item.zone !== item.group ? `${item.zone} · ${item.group}` : item.group;
+        const name = this.flat ? ALL : label;
         if (!grouped.has(name)) grouped.set(name, { name, items: [] });
         grouped.get(name).items.push(item);
       });
@@ -232,6 +212,9 @@ export default {
     },
   },
   watch: {
+    'areaCatalog.directory': function () {
+      this.reveal();
+    },
     assignedId() {
       this.reveal();
     },

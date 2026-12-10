@@ -306,7 +306,7 @@
         type="search"
         class="form-control"
         aria-label="Поиск по всем областям текущего раздела"
-        placeholder="Найти в этом разделе по названию или коду, например ОГК"
+        placeholder="Найти в этом разделе по названию, области или коду"
         @keydown.enter.prevent="$refs.anatomy.pickOnlyMatch()"
         @keydown.esc.prevent="clear_search"
       >
