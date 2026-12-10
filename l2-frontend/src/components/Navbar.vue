@@ -277,7 +277,7 @@ export default class Navbar extends Vue {
   }
 
   get isRequestCreation() {
-    return this.$route?.name === 'request_creation';
+    return this.$route?.name === 'request_creation' || this.$route?.name === 'request_creation_areas';
   }
 
   get chatsEnabled() {
