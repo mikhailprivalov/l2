@@ -64,7 +64,7 @@
               :checked="roleFilter === 'toBeAgreed'"
               tabindex="-1"
             >
-            <span>Согласовать</span>
+            <span>Согласовать {{ pendingApprovalCount }}</span>
           </label>
           <label
             class="filter-check side-check"
@@ -802,6 +802,7 @@ const participantPlans = ref(true);
 const participantDocuments = ref(true);
 const participantCases = ref(true);
 const pendingReviewCount = ref(0);
+const pendingApprovalCount = ref(0);
 const pendingSignatureCount = ref(0);
 type ControlTask = {
   id: number;
@@ -1023,8 +1024,13 @@ const toggleRole = (id: string) => {
   roleFilter.value = next;
 };
 
-const applyListCounts = (data?: { pendingReviewCount?: number; pendingSignatureCount?: number } | null) => {
+const applyListCounts = (data?: {
+  pendingReviewCount?: number;
+  pendingApprovalCount?: number;
+  pendingSignatureCount?: number;
+} | null) => {
   pendingReviewCount.value = Number(data?.pendingReviewCount) || 0;
+  pendingApprovalCount.value = Number(data?.pendingApprovalCount) || 0;
   pendingSignatureCount.value = Number(data?.pendingSignatureCount) || 0;
 };
 
@@ -2008,6 +2014,17 @@ const onReviewed = () => {
   display: flex;
   flex-direction: column;
   flex: 0 0 auto;
+  gap: 0;
+}
+
+.side-filters > .side-filter-row,
+.side-filters > .side-check-line {
+  height: 25px;
+  min-height: 25px;
+  max-height: 25px;
+  margin: 0;
+  align-items: center;
+  box-sizing: border-box;
 }
 
 .side-filter-row {
@@ -2020,7 +2037,8 @@ const onReviewed = () => {
   width: auto;
   min-width: 0;
   height: 25px;
-  padding: 0 6px;
+  padding: 0 2px;
+  gap: 3px;
 }
 
 .side-check-hidden {
@@ -2059,6 +2077,11 @@ const onReviewed = () => {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+}
+
+.side-filter-row .side-check {
+  padding: 0 2px;
+  gap: 3px;
 }
 
 .side-check-line {

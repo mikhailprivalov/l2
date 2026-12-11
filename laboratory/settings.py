@@ -714,7 +714,7 @@ REQUEST_ACCEPT_DOCTOR_CANNOT_CANCEL = False
 # и только в пределах lab_reset_confirm_time_min. Если результат уже отправлен в РМИС или ЕГИСЗ — сброс запрещён.
 # False: прежние правила (окно времени, группы, суперадмин).
 # Переопределение в laboratory/local_settings.py
-RESET_CONFIRM_ONLY_BY_AUTHOR = True
+RESET_CONFIRM_ONLY_BY_AUTHOR = False
 REQUEST_ACCEPT_CANCEL_GROUP = "Отмена принятия заявки"
 # Минуты, в течение которых врач, принявший заявку, может сам снять принятие на /ui/requests-fill.
 # 0 — без ограничения по времени. Переопределение в laboratory/local_settings.py

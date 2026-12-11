@@ -45,6 +45,10 @@
             v-else-if="allApproversAgreed"
             class="doc-agreed"
           >Согласован</span>
+          <span
+            v-if="showSign && allSignersSigned"
+            class="doc-agreed"
+          >Подписан</span>
         </div>
         <div class="research-right">
           <button
@@ -604,6 +608,7 @@
       >
         <div class="group-title">
           Согласование
+          <span class="approval-order-label">{{ approvalOrderLabel }}</span>
         </div>
         <div class="fields">
           <div class="approval-status">
@@ -612,20 +617,22 @@
               :key="row.id"
               class="approval-status__row"
             >
-              <span class="approval-status__fio">{{ row.fio }}</span>
+              <span class="approval-status__fio">{{ approvalPerson(row) }}</span>
               <span
                 class="approval-status__state"
                 :class="`approval-status__state--${row.status}`"
               >{{ approvalStatusText(row.status) }}</span>
               <span class="approval-status__date">{{ row.decidedAt }}</span>
               <span class="approval-status__comment">
-                <input
+                <textarea
                   v-if="canDecideRow(row)"
+                  :ref="bindApprovalComment"
                   v-model="approvalComment"
                   class="approval-status__comment-input"
-                  type="text"
                   maxlength="130"
-                >
+                  rows="1"
+                  @input="fitApprovalComment"
+                />
                 <template v-else>{{ row.comment }}</template>
               </span>
               <span class="approval-status__action">
@@ -653,19 +660,106 @@
       </div>
       <div
         v-if="showApprove && !caseListMode && !approvalMode && (research || loaded)"
-        class="doc-case-select doc-approvers"
+        class="doc-approvals"
       >
-        <span>Согласовать</span>
-        <div class="doc-case-select__field doc-approvers__body">
-          <AddresseeField
-            header="Согласовать"
-            :value="approvers"
-            :disabled="!canEditApprovers"
-            @input="onApprovers"
-          />
+        <div class="doc-approvals__title">
+          Согласования
+          <button
+            v-if="approversEditable && approvalOrder === 'sequential' && !showParallelStage"
+            class="doc-approvals__add"
+            type="button"
+            title="Добавить параллельное согласование"
+            @click="addParallelStage"
+          >
+            +
+          </button>
+        </div>
+        <div class="doc-approvals__stage">
+          <div class="doc-approvers__line">
+            <div
+              v-if="approversEditable"
+              class="doc-approvers__order"
+              @click.stop
+            >
+              <button
+                class="doc-approvers__order-select"
+                type="button"
+                @click="approvalOrderOpen = !approvalOrderOpen"
+              >
+                {{ approvalOrderTitle }}
+              </button>
+              <div
+                v-if="approvalOrderOpen"
+                class="doc-approvers__order-menu"
+              >
+                <button
+                  class="doc-approvers__order-item"
+                  :class="{ 'doc-approvers__order-item--current': approvalOrder === 'parallel' }"
+                  type="button"
+                  @click="pickApprovalOrder('parallel')"
+                >
+                  Параллельно
+                </button>
+                <button
+                  class="doc-approvers__order-item"
+                  :class="{ 'doc-approvers__order-item--current': approvalOrder === 'sequential' }"
+                  type="button"
+                  @click="pickApprovalOrder('sequential')"
+                >
+                  Последовательно
+                </button>
+              </div>
+            </div>
+            <span
+              v-else
+              class="doc-approvers__order-label"
+            >{{ approvalOrderTitle }}</span>
+            <AddresseeField
+              header="Согласовать"
+              :value="approvers"
+              :disabled="!approversEditable"
+              @input="onApprovers"
+            />
+          </div>
+          <div
+            v-if="approvalOrder === 'sequential'"
+            class="doc-approvers__hint"
+          >
+            Сначала по порядку. После этого параллельный список согласует одновременно
+          </div>
           <div
             v-for="(line, index) in approvalSentLines"
-            :key="`${line}-${index}`"
+            :key="`sent-${line}-${index}`"
+            class="doc-approvers__sent"
+          >
+            Отправил: {{ line }}
+          </div>
+        </div>
+        <div
+          v-if="showParallelStage"
+          class="doc-approvals__stage"
+        >
+          <div class="doc-approvers__line">
+            <span class="doc-approvers__order-label">Параллельно</span>
+            <AddresseeField
+              header="Параллельно"
+              :value="parallelApprovers"
+              :disabled="!approversEditable"
+              @input="onParallelApprovers"
+            />
+            <button
+              v-if="approversEditable"
+              class="doc-approvals__remove"
+              type="button"
+              title="Убрать параллельное согласование"
+              @click="removeParallelStage"
+            >
+              ×
+            </button>
+          </div>
+          <div
+            v-for="(line, index) in parallelSentLines"
+            :key="`parallel-sent-${line}-${index}`"
             class="doc-approvers__sent"
           >
             Отправил: {{ line }}
@@ -673,7 +767,7 @@
         </div>
       </div>
       <div
-        v-if="!caseListMode && !approvalMode && (research || loaded)"
+        v-if="showSign && !caseListMode && !approvalMode && (research || loaded)"
         class="doc-case-select doc-approvers"
       >
         <span>На подпись</span>
@@ -693,6 +787,23 @@
           >
             Подписать
           </button>
+          <div
+            v-if="signStatuses.length"
+            class="approval-status approval-status--view sign-status"
+          >
+            <div
+              v-for="row in signStatuses"
+              :key="row.id"
+              class="approval-status__row"
+            >
+              <span class="approval-status__fio">{{ row.fio }}</span>
+              <span
+                class="approval-status__state"
+                :class="`approval-status__state--${row.status}`"
+              >{{ signStatusText(row.status) }}</span>
+              <span class="approval-status__date">{{ row.signedAt }}</span>
+            </div>
+          </div>
         </div>
       </div>
       <div
@@ -734,18 +845,19 @@
       >
         <div class="group-title">
           Согласование
+          <span class="approval-order-label">{{ approvalOrderLabel }}</span>
         </div>
         <div class="fields">
           <div
             class="approval-status"
-            :class="{ 'approval-status--view': !canCancelApproval }"
+            :class="{ 'approval-status--view': !hasOwnApprovalCancel }"
           >
             <div
               v-for="row in approvalStatuses"
               :key="row.id"
               class="approval-status__row"
             >
-              <span class="approval-status__fio">{{ row.fio }}</span>
+              <span class="approval-status__fio">{{ approvalPerson(row) }}</span>
               <span
                 class="approval-status__state"
                 :class="`approval-status__state--${row.status}`"
@@ -753,7 +865,7 @@
               <span class="approval-status__date">{{ row.decidedAt }}</span>
               <span class="approval-status__comment">{{ row.comment }}</span>
               <span
-                v-if="canCancelApproval"
+                v-if="hasOwnApprovalCancel"
                 class="approval-status__action"
               >
                 <button
@@ -807,7 +919,7 @@
       min-width="640px"
       @close="closeSign"
     >
-      <span slot="header">Подписать</span>
+      <span slot="header">{{ signPurpose === 'approve' ? 'Согласовать ЭЦП' : 'Подписать' }}</span>
       <div
         slot="body"
         class="sign-body"
@@ -867,7 +979,7 @@
           :disabled="signBusy || !selectedThumbprint"
           @click="confirmSign"
         >
-          Подписать
+          {{ signPurpose === 'approve' ? 'Согласовать ЭЦП' : 'Подписать' }}
         </button>
       </div>
     </Modal>
@@ -993,9 +1105,38 @@ const selectedBlockIds = ref<number[]>([]);
 const availableBlocks = ref<{ id: number; label: string }[]>([]);
 const canChangeBlock = ref(true);
 const approvers = ref('[]');
-const approvalSentSource = ref('[]');
+const parallelApprovers = ref('[]');
+const parallelStageOpen = ref(false);
+const approvalOrder = ref<'parallel' | 'sequential'>('parallel');
+const approvalOrderOpen = ref(false);
+const memberCount = (value: string) => {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+};
+const showParallelStage = computed(() => (
+  approvalOrder.value === 'sequential'
+  && (parallelStageOpen.value || memberCount(parallelApprovers.value) > 0)
+));
+const approvalOrderLabel = computed(() => {
+  if (approvalOrder.value === 'sequential' && showParallelStage.value) {
+    return 'последовательно, затем параллельно';
+  }
+  return approvalOrder.value === 'sequential' ? 'последовательно' : 'параллельно';
+});
+const approvalOrderTitle = computed(() => (
+  approvalOrder.value === 'sequential' ? 'Последовательно' : 'Параллельно'
+));
 const canEditApprovers = ref(false);
+const approversEditable = computed(() => (
+  canEditApprovers.value && !confirmed.value && !approvalJournalCopy.value
+));
 const showApprove = ref(true);
+const approveEcp = ref(false);
+const showSign = ref(true);
 const signers = ref('[]');
 const canEditSigners = ref(false);
 const canSign = ref(false);
@@ -1005,6 +1146,7 @@ type SignCertificateRow = {
   validFrom: string;
   validTo: string;
 };
+const signPurpose = ref<'sign' | 'approve'>('sign');
 const signOpen = ref(false);
 const signChecked = ref(false);
 const signHasPlugin = ref(false);
@@ -1015,10 +1157,10 @@ const selectedThumbprint = ref('');
 const selectedCertificate = computed(() => (
   signCertificates.value.find(row => row.thumbprint === selectedThumbprint.value) || null
 ));
-const canCancelApproval = ref(false);
 type ApprovalStatusRow = {
   id: number;
   fio: string;
+  lane?: string;
   status: string;
   decidedAt?: string;
   comment?: string;
@@ -1032,15 +1174,68 @@ const allApproversAgreed = computed(() => (
   && approvalStatuses.value.every(row => row.status === 'approved')
 ));
 const approvalComment = ref('');
+let approvalCommentField: HTMLTextAreaElement | null = null;
+
+const bindApprovalComment = (el: unknown) => {
+  approvalCommentField = el instanceof HTMLTextAreaElement ? el : null;
+};
+
+const fitApprovalComment = (event?: Event) => {
+  const target = event?.target;
+  const field = target instanceof HTMLTextAreaElement ? target : approvalCommentField;
+  if (!field) {
+    return;
+  }
+  approvalCommentField = field;
+  field.style.height = 'auto';
+  field.style.height = `${field.scrollHeight}px`;
+};
+
+watch(approvalComment, () => {
+  nextTick(fitApprovalComment);
+});
 const currentDocPk = computed(() => Number(store.getters.currentDocPk) || 0);
-const approvalButtonLabel = computed(() => (
-  approvalComment.value.trim() ? 'Не согласен' : 'Согласен'
-));
+const approvalButtonLabel = computed(() => {
+  if (approvalComment.value.trim()) {
+    return 'Не согласен';
+  }
+  return approveEcp.value ? 'Согласовать ЭЦП' : 'Согласен';
+});
 const canDecideRow = (row: ApprovalStatusRow) => (
   row.id === currentDocPk.value && row.status === 'waiting'
 );
 const canCancelRow = (row: ApprovalStatusRow) => (
-  canCancelApproval.value && row.status !== 'waiting'
+  row.id === currentDocPk.value && (row.status === 'approved' || row.status === 'rejected')
+);
+const hasOwnApprovalCancel = computed(() => approvalStatuses.value.some(row => canCancelRow(row)));
+type SignStatusRow = {
+  id: number;
+  fio: string;
+  status: string;
+  signedAt: string;
+};
+const signStatuses = computed<SignStatusRow[]>(() => {
+  let rows: { id?: number; fio?: string; signedAt?: string }[] = [];
+  try {
+    const parsed = JSON.parse(signers.value);
+    if (Array.isArray(parsed)) {
+      rows = parsed;
+    }
+  } catch {
+    rows = [];
+  }
+  return rows.map(row => ({
+    id: Number(row?.id) || 0,
+    fio: row?.fio || '',
+    status: (row?.signedAt || '').trim() ? 'approved' : 'waiting',
+    signedAt: (row?.signedAt || '').trim(),
+  }));
+});
+const allSignersSigned = computed(() => (
+  signStatuses.value.length > 0 && signStatuses.value.every(row => row.status === 'approved')
+));
+const signStatusText = (status: string) => (
+  status === 'approved' ? 'Подписано' : 'Ожидает'
 );
 const approvalStatusText = (status: string) => {
   if (status === 'approved') {
@@ -1049,12 +1244,15 @@ const approvalStatusText = (status: string) => {
   if (status === 'rejected') {
     return 'Не согласовано';
   }
+  if (status === 'queued') {
+    return 'В очереди';
+  }
   return 'Ожидает';
 };
-const approvalSentLines = computed(() => {
+const sentLines = (source: string) => {
   let rows: { whoCreate?: string; createAtApprove?: string }[] = [];
   try {
-    const parsed = JSON.parse(approvalSentSource.value);
+    const parsed = JSON.parse(source);
     if (Array.isArray(parsed)) {
       rows = parsed;
     }
@@ -1077,7 +1275,19 @@ const approvalSentLines = computed(() => {
     lines.push(line);
   });
   return lines;
-});
+};
+const approvalSentLines = computed(() => sentLines(approvers.value));
+const parallelSentLines = computed(() => sentLines(parallelApprovers.value));
+const approvalMixed = computed(() => (
+  approvalStatuses.value.some(row => row.lane === 'sequential')
+  && approvalStatuses.value.some(row => row.lane === 'parallel')
+));
+const approvalLaneText = (lane?: string) => (
+  lane === 'sequential' ? 'очередь' : 'параллельно'
+);
+const approvalPerson = (row: ApprovalStatusRow) => (
+  approvalMixed.value && row.lane ? `${row.fio}, ${approvalLaneText(row.lane)}` : row.fio
+);
 const whoConfirmed = ref('');
 type DocumentLinkRow = { id: number; title: string };
 const parentDocument = ref<DocumentLinkRow | null>(null);
@@ -1487,6 +1697,7 @@ const openLinkMap = async () => {
 
 const closeSign = () => {
   signOpen.value = false;
+  signPurpose.value = 'sign';
   signChecked.value = false;
   signHasPlugin.value = false;
   signPdf.value = '';
@@ -1529,13 +1740,16 @@ const load = async () => {
   availableBlocks.value = [];
   canChangeBlock.value = true;
   approvers.value = '[]';
-  approvalSentSource.value = '[]';
+  parallelApprovers.value = '[]';
+  parallelStageOpen.value = false;
+  approvalOrder.value = 'parallel';
   canEditApprovers.value = false;
   showApprove.value = true;
+  approveEcp.value = false;
+  showSign.value = true;
   signers.value = '[]';
   canEditSigners.value = false;
   canSign.value = false;
-  canCancelApproval.value = false;
   approvalStatuses.value = [];
   approvalComment.value = '';
   caseDocuments.value = [];
@@ -1590,10 +1804,13 @@ const load = async () => {
       availableBlocks.value = result.availableBlocks || [];
       canChangeBlock.value = result.canChangeBlock !== false;
       approvers.value = JSON.stringify(result.approvers || []);
-      approvalSentSource.value = approvers.value;
+      parallelApprovers.value = JSON.stringify(result.parallelApprovers || []);
+      parallelStageOpen.value = memberCount(parallelApprovers.value) > 0;
+      approvalOrder.value = result.approvalOrder === 'sequential' ? 'sequential' : 'parallel';
       canEditApprovers.value = Boolean(result.canEditApprovers);
-      canCancelApproval.value = Boolean(result.canCancelApproval);
       showApprove.value = result.showApprove !== false;
+      approveEcp.value = Boolean(result.approveEcp);
+      showSign.value = result.showSign !== false;
       signers.value = JSON.stringify(result.signers || []);
       canEditSigners.value = Boolean(result.canEditSigners);
       canSign.value = Boolean(result.canSign);
@@ -1861,31 +2078,55 @@ const toggleRecordFavorite = async () => {
   }
 };
 
+const closeApprovalOrder = () => {
+  approvalOrderOpen.value = false;
+};
+
 onMounted(() => {
   root.$on('dou-favorites-changed', onFavoritesChanged);
+  document.addEventListener('click', closeApprovalOrder);
 });
 
 onUnmounted(() => {
   root.$off('dou-favorites-changed', onFavoritesChanged);
+  document.removeEventListener('click', closeApprovalOrder);
 });
 
-const approveMine = async () => {
+type ApproveCertificate = {
+  subjectName?: string;
+  validFrom?: string;
+  validTo?: string;
+} | null;
+
+const submitApprove = async (
+  comment: string,
+  signature?: string,
+  thumbprint?: string,
+  certificate?: ApproveCertificate,
+) => {
   if (!props.documentId) {
-    return;
+    return false;
   }
-  const comment = approvalComment.value.trim();
   const result = await api('document-manager/documents/approve', {
     id: props.documentId,
     comment,
+    sign: signature || '',
+    certThumbprint: thumbprint || '',
+    certDetails: certificate ? {
+      subjectName: certificate.subjectName,
+      validFrom: certificate.validFrom,
+      validTo: certificate.validTo,
+    } : null,
   });
   if (result?.ok) {
     approvalStatuses.value = result.approvalStatuses || [];
     approvalComment.value = '';
     root.$emit('msg', 'ok', comment ? 'Не согласовано' : 'Согласовано');
     emit('approved');
-  } else {
-    root.$emit('msg', 'error', result?.message || 'Не удалось согласовать');
+    return true;
   }
+  root.$emit('msg', 'error', result?.message || 'Не удалось согласовать');
+  return false;
 };
 
 const cancelApproval = async (row: ApprovalStatusRow) => {
@@ -1955,13 +2196,13 @@ const loadSignCertificates = async () => {
   }
 };
 
-const openSign = async () => {
-  if (!props.documentId || !canSign.value || signBusy.value) {
+const openSignDialog = async (endpoint: string) => {
+  if (!props.documentId || signBusy.value) {
     return;
   }
   signBusy.value = true;
   try {
-    const result = await api('document-manager/documents/sign-file', { id: props.documentId });
+    const result = await api(endpoint, { id: props.documentId });
     if (!result?.ok || !result.pdf) {
       root.$emit('msg', 'error', result?.message || 'Не удалось подготовить документ');
       return;
@@ -1972,6 +2213,31 @@ const openSign = async () => {
   } finally {
     signBusy.value = false;
   }
+};
+
+const openSign = async () => {
+  if (!canSign.value) {
+    return;
+  }
+  signPurpose.value = 'sign';
+  await openSignDialog('document-manager/documents/sign-file');
+};
+
+const openApproveSign = async () => {
+  signPurpose.value = 'approve';
+  await openSignDialog('document-manager/documents/approve-file');
+};
+
+const approveMine = async () => {
+  if (!props.documentId) {
+    return;
+  }
+  const comment = approvalComment.value.trim();
+  if (approveEcp.value && !comment) {
+    await openApproveSign();
+    return;
+  }
+  await submitApprove(comment);
 };
 
 const confirmSign = async () => {
@@ -1991,15 +2257,23 @@ const confirmSign = async () => {
         certificate = null;
       }
     }
+    const certDetails = certificate ? {
+      subjectName: certificate.subjectName,
+      validFrom: certificate.validFrom,
+      validTo: certificate.validTo,
+    } : null;
+    if (signPurpose.value === 'approve') {
+      const approved = await submitApprove('', signature, selectedThumbprint.value, certDetails);
+      if (approved) {
+        closeSign();
+      }
+      return;
+    }
     const result = await api('document-manager/documents/sign', {
       id: props.documentId,
       sign: signature,
       certThumbprint: selectedThumbprint.value,
-      certDetails: certificate ? {
-        subjectName: certificate.subjectName,
-        validFrom: certificate.validFrom,
-        validTo: certificate.validTo,
-      } : null,
+      certDetails,
     });
     if (!result?.ok) {
       root.$emit('msg', 'error', result?.message || 'Не удалось подписать');
@@ -2019,29 +2293,131 @@ const confirmSign = async () => {
   }
 };
 
+const parseApproverMembers = (value: string) => {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const memberIds = (rows: { id?: number }[]) => (
+  rows.map(row => Number(row?.id)).filter(id => id > 0)
+);
+
+const saveApprovers = async (
+  members: { id?: number }[],
+  order: 'parallel' | 'sequential',
+  parallelMembers: { id?: number }[],
+  savedMessage: string,
+) => {
+  const parallel = order === 'sequential' ? parallelMembers : [];
+  const primaryIds = new Set(memberIds(members));
+  if (parallel.some(row => primaryIds.has(Number(row?.id)))) {
+    root.$emit('msg', 'error', 'Сотрудник уже есть в другом списке');
+    return false;
+  }
+  const result = await api('document-manager/documents/approvers', {
+    id: props.documentId,
+    members,
+    approvalOrder: order,
+    parallelMembers: parallel,
+  });
+  if (result?.ok) {
+    approvers.value = JSON.stringify(result.approvers || members);
+    parallelApprovers.value = JSON.stringify(result.parallelApprovers || parallel);
+    approvalOrder.value = result.approvalOrder === 'sequential' ? 'sequential' : 'parallel';
+    if (approvalOrder.value !== 'sequential') {
+      parallelStageOpen.value = false;
+    }
+    if (result.approvalStatuses) {
+      approvalStatuses.value = result.approvalStatuses;
+    }
+    root.$emit('msg', 'ok', savedMessage);
+    return true;
+  }
+  root.$emit('msg', 'error', result?.message || 'Не удалось сохранить согласующих');
+  return false;
+};
+
 const onApprovers = async (value: string) => {
-  if (!props.documentId || !canEditApprovers.value || value === approvers.value) {
+  if (!props.documentId || !approversEditable.value || value === approvers.value) {
     return;
   }
   const previous = approvers.value;
   approvers.value = value;
-  let members = [];
-  try {
-    members = JSON.parse(value);
-  } catch {
-    members = [];
-  }
-  const result = await api('document-manager/documents/approvers', { id: props.documentId, members });
-  if (result?.ok) {
-    approvers.value = JSON.stringify(result.approvers || members);
-    approvalSentSource.value = approvers.value;
-    if (result.approvalStatuses) {
-      approvalStatuses.value = result.approvalStatuses;
-    }
-    root.$emit('msg', 'ok', 'Согласующие сохранены');
-  } else {
+  const saved = await saveApprovers(
+    parseApproverMembers(value),
+    approvalOrder.value,
+    parseApproverMembers(parallelApprovers.value),
+    'Согласующие сохранены',
+  );
+  if (!saved) {
     approvers.value = previous;
-    root.$emit('msg', 'error', result?.message || 'Не удалось сохранить согласующих');
+  }
+};
+
+const onParallelApprovers = async (value: string) => {
+  if (!props.documentId || !approversEditable.value || value === parallelApprovers.value) {
+    return;
+  }
+  const previous = parallelApprovers.value;
+  parallelApprovers.value = value;
+  const saved = await saveApprovers(
+    parseApproverMembers(approvers.value),
+    'sequential',
+    parseApproverMembers(value),
+    'Согласующие сохранены',
+  );
+  if (!saved) {
+    parallelApprovers.value = previous;
+  }
+};
+
+const addParallelStage = () => {
+  parallelStageOpen.value = true;
+};
+
+const removeParallelStage = async () => {
+  const previous = parallelApprovers.value;
+  const wasOpen = parallelStageOpen.value;
+  parallelStageOpen.value = false;
+  parallelApprovers.value = '[]';
+  const saved = await saveApprovers(
+    parseApproverMembers(approvers.value),
+    'sequential',
+    [],
+    'Параллельное согласование убрано',
+  );
+  if (!saved) {
+    parallelStageOpen.value = wasOpen;
+    parallelApprovers.value = previous;
+  }
+};
+
+const pickApprovalOrder = async (value: 'parallel' | 'sequential') => {
+  approvalOrderOpen.value = false;
+  if (!props.documentId || !approversEditable.value || value === approvalOrder.value) {
+    return;
+  }
+  const previous = approvalOrder.value;
+  const previousParallel = parallelApprovers.value;
+  const wasOpen = parallelStageOpen.value;
+  approvalOrder.value = value;
+  if (value === 'parallel') {
+    parallelStageOpen.value = false;
+  }
+  const saved = await saveApprovers(
+    parseApproverMembers(approvers.value),
+    value,
+    value === 'sequential' ? parseApproverMembers(previousParallel) : [],
+    'Порядок согласования сохранён',
+  );
+  if (!saved) {
+    approvalOrder.value = previous;
+    parallelApprovers.value = previousParallel;
+    parallelStageOpen.value = wasOpen;
   }
 };
 
@@ -2121,9 +2497,8 @@ const resetConfirm = async () => {
   try {
     const result = await api('document-manager/documents/confirm-reset', { id: props.documentId });
     if (result?.ok) {
-      confirmed.value = false;
-      whoConfirmed.value = '';
       root.$emit('msg', 'ok', 'Подтверждение сброшено');
+      await load();
     } else {
       root.$emit('msg', 'error', result?.message || 'Ошибка сброса');
     }
@@ -2213,6 +2588,9 @@ const resetDocument = async (id: number) => {
     if (result?.ok) {
       patchDocument(id, { confirmed: false, whoConfirmed: '' });
       root.$emit('msg', 'ok', 'Подтверждение сброшено');
+      if (id === props.documentId) {
+        await load();
+      }
     } else {
       root.$emit('msg', 'error', result?.message || 'Ошибка сброса');
     }
@@ -2542,6 +2920,63 @@ watch(() => [props.documentId, props.caseId], load, { immediate: true });
   min-width: 0;
 }
 
+.doc-approvals {
+  margin: 8px 10px;
+  padding: 8px 10px 10px;
+  background: #fff;
+  border: 1px solid #96a0ad;
+}
+
+.doc-approvals__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-weight: bold;
+}
+
+.doc-approvals__add {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #96a0ad;
+  background: #fff;
+  color: #434a54;
+  font-size: 18px;
+  line-height: 26px;
+  cursor: pointer;
+}
+
+.doc-approvals__remove {
+  box-sizing: border-box;
+  align-self: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #aab2bd;
+  border-radius: 0;
+  background: #aab2bd;
+  color: #fff;
+  font-size: 16px;
+  line-height: 32px;
+  cursor: pointer;
+
+  &:hover {
+    background: #434a54;
+    border-color: #434a54;
+    color: #fff;
+  }
+}
+
+.doc-approvals__stage + .doc-approvals__stage {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e6e9ed;
+}
+
 .doc-approvers {
   align-items: stretch;
 
@@ -2557,6 +2992,114 @@ watch(() => [props.documentId, props.caseId], load, { immediate: true });
 }
 
 .doc-approvers__sent {
+  line-height: 1.3;
+}
+
+.doc-approvers__line {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+
+  :deep(.addressee-field) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+.doc-approvers__order {
+  position: relative;
+  flex: 0 0 168px;
+  width: 168px;
+  margin-right: 8px;
+}
+
+.doc-approvers__order-select {
+  position: relative;
+  width: 100%;
+  height: 34px;
+  padding: 0 22px 0 8px;
+  border: 1px solid #ccc;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+  font-size: 14px;
+  line-height: 32px;
+  text-align: left;
+  opacity: 1;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 14px;
+    right: 8px;
+    border-top: 5px solid #333;
+    border-right: 4px solid transparent;
+    border-left: 4px solid transparent;
+  }
+}
+
+.doc-approvers__order-menu {
+  position: absolute;
+  z-index: 40;
+  top: 33px;
+  left: 0;
+  width: 100%;
+  border: 1px solid #b8b8b8;
+  background: #fff;
+  opacity: 1;
+}
+
+.doc-approvers__order-item {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: #fff;
+  color: #000;
+  font-size: 14px;
+  line-height: 32px;
+  text-align: left;
+  opacity: 1;
+
+  &:hover {
+    background: #e4e4e4;
+    color: #000;
+  }
+}
+
+.doc-approvers__order-item--current {
+  background: #2f6fdb;
+  color: #fff;
+
+  &:hover {
+    background: #2f6fdb;
+    color: #fff;
+  }
+}
+
+.doc-approvers__order-label {
+  flex: 0 0 168px;
+  display: flex;
+  align-items: center;
+  width: 168px;
+  margin-right: 8px;
+  color: #666;
+  font-weight: normal;
+}
+
+.approval-order-label {
+  color: #666;
+  font-weight: normal;
+}
+
+.approval-order-label {
+  margin-left: 8px;
+}
+
+.doc-approvers__hint {
+  color: #666;
+  font-size: 12px;
   line-height: 1.3;
 }
 
@@ -2585,7 +3128,7 @@ watch(() => [props.documentId, props.caseId], load, { immediate: true });
 
 .approval-status {
   display: grid;
-  grid-template-columns: max-content max-content max-content 180px max-content;
+  grid-template-columns: max-content max-content max-content 240px max-content;
   column-gap: 24px;
   row-gap: 6px;
   justify-content: start;
@@ -2611,12 +3154,25 @@ watch(() => [props.documentId, props.caseId], load, { immediate: true });
   text-align: left;
 }
 
+.approval-status__comment {
+  min-width: 0;
+  max-width: 240px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .approval-status__comment-input {
-  width: 180px;
+  display: block;
+  box-sizing: border-box;
+  width: 240px;
+  min-height: 23px;
   height: 23px;
+  margin: 0;
   padding: 0 6px;
   font-size: 12px;
   line-height: 21px;
+  resize: none;
+  overflow: hidden;
 }
 
 .approval-status__btn {
@@ -2651,6 +3207,10 @@ watch(() => [props.documentId, props.caseId], load, { immediate: true });
 
 .approval-status__state--waiting {
   color: #000;
+}
+
+.approval-status__state--queued {
+  color: #7f8c8d;
 }
 
 .case-docs__body {
