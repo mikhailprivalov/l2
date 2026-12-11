@@ -138,6 +138,8 @@ def types_update(request):
         data.get("isTestDefaulta"),
         data.get("approveLabel"),
         data.get("showApprove", True),
+        data.get("showSign", True),
+        data.get("approveEcp", False),
     )
     if result.get("ok"):
         _audit(request, DocumentManagerLog.TYPE, {"id": result.get("id"), "title": result.get("title")}, object_key=result.get("id"))
@@ -546,7 +548,13 @@ def documents_approvers(request):
     document = Documents.objects.filter(pk=data.get("id")).first()
     if not document or not Documents.can_see_document(document, doctor):
         return status_response(False, "Документ не найден")
-    result = DocumentEmployeeApprove.set_approvers(document, doctor, data.get("members"))
+    result = DocumentEmployeeApprove.set_approvers(
+        document,
+        doctor,
+        data.get("members"),
+        data.get("approvalOrder"),
+        data.get("parallelMembers"),
+    )
     if result.get("ok"):
         return status_response(True, data=result)
     return status_response(False, result.get("message"))
@@ -560,9 +568,28 @@ def documents_approve(request):
     document = Documents.objects.filter(pk=data.get("id")).first()
     if not document or not Documents.can_see_document(document, doctor):
         return status_response(False, "Документ не найден")
-    result = DocumentEmployeeApprove.approve(document, doctor, data.get("comment"))
+    from directions.models import SignatureCertificateDetails
+
+    certificate = None
+    if data.get("sign"):
+        certificate = SignatureCertificateDetails.get_or_update(str(data.get("certThumbprint") or ""), data.get("certDetails"))
+    result = DocumentEmployeeApprove.approve(document, doctor, data.get("comment"), data.get("sign"), certificate)
     if result.get("ok"):
         return status_response(True, data=result)
+    return status_response(False, result.get("message"))
+
+
+@login_required
+@group_required("ДОУ: просмотр документов")
+def documents_approve_file(request):
+    data = _request_data(request)
+    doctor = request.user.doctorprofile
+    document = Documents.objects.filter(pk=data.get("id")).first()
+    if not document or not Documents.can_see_document(document, doctor):
+        return status_response(False, "Документ не найден")
+    result = DocumentEmployeeApprove.sign_file(document, doctor)
+    if result.get("ok"):
+        return JsonResponse(result)
     return status_response(False, result.get("message"))
 
 
@@ -877,6 +904,7 @@ def _registrar_filters(doctor, data):
 def _document_list_counts(doctor, confirmed_only=False, signed_only=False, registrar=False):
     counts = {
         "pendingReviewCount": DocumentReview.pending_count(doctor, confirmed_only, signed_only),
+        "pendingApprovalCount": DocumentEmployeeApprove.pending_count(doctor),
         "pendingSignatureCount": DocumentEmployeeSign.pending_count(doctor, confirmed_only or registrar),
         "internalIncomingCount": Documents.chief_signed_count(),
     }

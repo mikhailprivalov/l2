@@ -425,6 +425,7 @@ def _ensure_curator_copy(document_id, doctor):
             schema=schema,
             parent_document=source,
             approval_journal_copy=True,
+            approve_ecp=bool(type_doc.approve_ecp),
         )
         iss = Issledovaniya.objects.create(
             document=child,

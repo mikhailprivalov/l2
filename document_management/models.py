@@ -805,6 +805,8 @@ class TypeDocuments(models.Model):
     is_test_defaulta = models.BooleanField(default=False, blank=True, help_text="Это тест по умолчанию")
     approve_label = models.CharField(max_length=64, blank=True, default="Согласовать", help_text="Подпись согласования на форме документа")
     show_approve = models.BooleanField(default=True, blank=True, help_text="Показывать согласование на форме документа")
+    approve_ecp = models.BooleanField(default=False, blank=True, help_text="Согласование электронной подписью")
+    show_sign = models.BooleanField(default=True, blank=True, help_text="Показывать подпись на форме документа")
     print_docx = models.FileField(upload_to=get_print_docx_path, default=None, null=True, blank=True, help_text="Шаблон печати docx")
 
     class Meta:
@@ -885,6 +887,8 @@ class TypeDocuments(models.Model):
             "isTestDefaulta": bool(self.is_test_defaulta),
             "approveLabel": self.approve_title(),
             "showApprove": bool(self.show_approve),
+            "approveEcp": bool(self.approve_ecp) and bool(self.show_approve),
+            "showSign": bool(self.show_sign),
             "creators": self.get_creators(),
             "hasPrintTemplate": bool(self.print_docx),
             "printTemplateName": os.path.basename(self.print_docx.name) if self.print_docx else "",
@@ -1069,6 +1073,8 @@ class TypeDocuments(models.Model):
         is_test_defaulta=False,
         approve_label=None,
         show_approve=True,
+        show_sign=True,
+        approve_ecp=False,
     ):
         from directory.models import Researches
 
@@ -1147,6 +1153,8 @@ class TypeDocuments(models.Model):
                 creator_ids,
                 approve_label,
                 bool(show_approve),
+                bool(show_sign),
+                bool(approve_ecp) and bool(show_approve),
             )
         except IntegrityError:
             if not test_default_flag:
@@ -1179,6 +1187,8 @@ class TypeDocuments(models.Model):
         creator_ids,
         approve_label="Согласовать",
         show_approve=True,
+        show_sign=True,
+        approve_ecp=False,
     ):
         with transaction.atomic():
             if test_default_flag:
@@ -1201,6 +1211,8 @@ class TypeDocuments(models.Model):
                     is_test_defaulta=test_default_flag,
                     approve_label=approve_label,
                     show_approve=show_approve,
+                    show_sign=show_sign,
+                    approve_ecp=approve_ecp,
                 )
             else:
                 obj = TypeDocuments.objects.filter(pk=pk).first()
@@ -1218,6 +1230,8 @@ class TypeDocuments(models.Model):
                 obj.is_test_defaulta = test_default_flag
                 obj.approve_label = approve_label
                 obj.show_approve = show_approve
+                obj.show_sign = show_sign
+                obj.approve_ecp = approve_ecp
             obj.save()
             TypeDocumentLayoutTemplate.objects.filter(type_document=obj).delete()
             TypeDocumentLayoutTemplate.objects.bulk_create([TypeDocumentLayoutTemplate(type_document=obj, layout_template=row, order=index) for index, row in enumerate(templates)])
@@ -3497,7 +3511,7 @@ class DouTestAttempt(models.Model):
         schema = TypeDocumentsSchema.objects.filter(type_document=type_doc).order_by("-created_at", "-pk").first()
         if schema is None:
             schema = TypeDocumentsSchema.get_or_create_for_type(type_doc)
-        obj = Documents.objects.create(type_document=type_doc, who_create=doctor, body_values={}, schema=schema)
+        obj = Documents.objects.create(type_document=type_doc, who_create=doctor, body_values={}, schema=schema, approve_ecp=bool(type_doc.approve_ecp))
         Issledovaniya.objects.create(document=obj, research=None, creator=doctor)
         title = f"{type_doc.title or 'Документ'} №{obj.pk}"
         Documents.log_action(obj.pk, Documents.LOG_CREATE, doctor, {"title": title, "typeId": type_doc.pk, "typeTitle": type_doc.title or ""})
@@ -4378,6 +4392,8 @@ class Documents(models.Model):
     )
     is_hidden = models.BooleanField(default=False, blank=True, db_index=True, help_text="Скрыт из списков")
     approval_journal_copy = models.BooleanField(default=False, blank=True, help_text="Копия журнала утверждения, заполняется из показателей куратора")
+    approval_order = models.CharField(max_length=16, default="parallel", blank=True, help_text="Порядок согласования: parallel или sequential")
+    approve_ecp = models.BooleanField(default=False, blank=True, help_text="Согласование электронной подписью")
     type_case = models.ForeignKey(
         TypeCases,
         related_name="created_documents",
@@ -4449,6 +4465,8 @@ class Documents(models.Model):
     )
     test_passed = models.BooleanField(default=False, help_text="Тест пройден")
 
+    APPROVAL_PARALLEL = "parallel"
+    APPROVAL_SEQUENTIAL = "sequential"
     HIDDEN_DOCS_GROUP = "Скрытие документа"
     RESET_GROUP = "Сброс документов"
     CANCEL_APPROVE_GROUP = "ДОУ: отмена согласования"
@@ -4604,6 +4622,7 @@ class Documents(models.Model):
             "groupTitle": group.title if group else "",
             "confirmed": bool(self.time_confirm),
             "isHidden": self.is_hidden,
+            "approveEcp": bool(self.approve_ecp),
         }
 
     @classmethod
@@ -5008,6 +5027,8 @@ class Documents(models.Model):
         if not found_ids:
             return {"ok": False, "message": "Документ не найден"}
         visible = Documents.objects.select_related("type_document", "document_case").filter(pk__in=found_ids[:limit])
+        if table:
+            visible = Documents.filter_registrar_journal(visible)
         docs = [doc for doc in visible if Documents.can_see_document(doc, who)]
         journal_pk = Documents.journal_filter_id(journal_id)
         if journal_pk:
@@ -5488,6 +5509,20 @@ class Documents(models.Model):
         return "confirmed"
 
     @staticmethod
+    def filter_registrar_journal(qs, prefix=""):
+        pk_field = "document_id" if prefix else "pk"
+        show_field = f"{prefix}type_document__show_approve"
+        journal_field = f"{prefix}type_document__journal_id__isnull"
+        qs = qs.filter(**{journal_field: False})
+        row = dict(document_id=models.OuterRef(pk_field), employee_id__isnull=False)
+        waiting = DocumentEmployeeApprove.objects.filter(**row, is_cancel=False, time_approve__isnull=True)
+        rejected = DocumentEmployeeApprove.objects.filter(**row, is_cancel=True, time_approve__isnull=False)
+        approved = DocumentEmployeeApprove.objects.filter(**row, is_cancel=False, time_approve__isnull=False)
+        needs_approval = models.Q(**{show_field: True})
+        not_ready = models.Exists(waiting) | models.Exists(rejected) | ~models.Exists(approved)
+        return qs.exclude(needs_approval & not_ready)
+
+    @staticmethod
     def registrar_journal_badges(doctor):
         if not doctor:
             return {}
@@ -5504,6 +5539,7 @@ class Documents(models.Model):
                 qs = qs.filter(pk__in=signed_ids) if signed_ids else qs.none()
             else:
                 qs = qs.filter(time_confirm__isnull=False)
+            qs = Documents.filter_registrar_journal(qs)
             badges[journal.pk] = len(set(qs.values_list("pk", flat=True)) - seen)
         return badges
 
@@ -5603,6 +5639,12 @@ class Documents(models.Model):
         return value if value > 0 else None
 
     @staticmethod
+    def approval_order_code(document):
+        if document and getattr(document, "approval_order", None) == Documents.APPROVAL_SEQUENTIAL:
+            return Documents.APPROVAL_SEQUENTIAL
+        return Documents.APPROVAL_PARALLEL
+
+    @staticmethod
     def get_list(type_id=None, group_id=None, role_filter=None, who=None, hidden=False, my_cases=False, journal_id=None, confirmed_only=False, signed_only=False, table=False):
         qs = (
             Documents.objects.select_related("type_document", "type_document__group_document", "schema", "document_case")
@@ -5664,6 +5706,8 @@ class Documents(models.Model):
             qs = qs.filter(pk__in=ids) if ids else qs.none()
         elif confirmed_only:
             qs = qs.filter(time_confirm__isnull=False)
+        if table:
+            qs = Documents.filter_registrar_journal(qs)
         docs = list(qs.distinct())
         if not docs:
             return []
@@ -5789,6 +5833,7 @@ class Documents(models.Model):
                 document_case=document_case,
                 plan=plan,
                 parent_document=parent,
+                approve_ecp=bool(type_doc.approve_ecp),
             )
             if document_case:
                 DocumentCaseLink.objects.create(document=obj, document_case=document_case)
@@ -6214,7 +6259,9 @@ class Documents(models.Model):
                 ),
                 Prefetch(
                     "documentemployeeapprove_set",
-                    queryset=DocumentEmployeeApprove.objects.filter(is_cancel=False, employee_id__isnull=False).select_related("employee", "employee__podrazdeleniye", "who_create"),
+                    queryset=DocumentEmployeeApprove.objects.filter(is_cancel=False, employee_id__isnull=False)
+                    .select_related("employee", "employee__podrazdeleniye", "who_create")
+                    .order_by("sort_order", "pk"),
                 ),
                 Prefetch(
                     "sign_rows",
@@ -6272,12 +6319,17 @@ class Documents(models.Model):
         payload["availableBlocks"] = block_options
         locked_block_ids = {block.pk for block in blocks if not block.can_write(who)}
         payload["canChangeBlock"] = any(block.can_write(who) for block in blocks) or any(item["id"] not in locked_block_ids for item in block_options)
-        payload["approvers"] = DocumentEmployeeApprove.approvers_json(obj)
+        primary_approvers, parallel_approvers = DocumentEmployeeApprove.stage_lists(obj)
+        payload["approvers"] = primary_approvers
+        payload["parallelApprovers"] = parallel_approvers
         payload["approvalStatuses"] = DocumentEmployeeApprove.statuses_json(obj)
+        payload["approvalOrder"] = Documents.approval_order_code(obj)
         payload["canEditApprovers"] = DocumentEmployeeApprove.can_edit(obj, who)
         payload["canCancelApproval"] = DocumentEmployeeApprove.can_cancel(who)
         payload["approveLabel"] = "Согласовать"
         payload["showApprove"] = bool(obj.type_document.show_approve) if obj.type_document_id and obj.type_document else True
+        payload["approveEcp"] = bool(obj.approve_ecp)
+        payload["showSign"] = bool(obj.type_document.show_sign) if obj.type_document_id and obj.type_document else True
         payload["signers"] = DocumentEmployeeSign.signers_json(obj)
         payload["canEditSigners"] = DocumentEmployeeSign.can_edit(obj, who)
         payload["canSign"] = DocumentEmployeeSign.can_sign(obj, who)
@@ -6462,11 +6514,11 @@ class Documents(models.Model):
         if not confirmed:
             return {"ok": False, "message": "Документ не подтверждён"}
         with transaction.atomic():
-            if iss:
-                iss.time_confirmation = None
-                iss.doc_confirmation = None
-                iss.executor_confirmation = None
-                iss.save(update_fields=["time_confirmation", "doc_confirmation", "executor_confirmation"])
+            Issledovaniya.objects.filter(document=obj).update(
+                time_confirmation=None,
+                doc_confirmation=None,
+                executor_confirmation=None,
+            )
             obj.time_confirm = None
             obj.who_confirm = None
             obj.test_passed = False
@@ -6484,7 +6536,12 @@ class Documents(models.Model):
             },
         )
         Documents._log_plan_test(obj, Documents.LOG_RESET, who)
-        return {"ok": True, "id": obj.pk, "confirmed": False}
+        return {
+            "ok": True,
+            "id": obj.pk,
+            "confirmed": False,
+            "canEditApprovers": DocumentEmployeeApprove.can_edit(obj, who),
+        }
 
     @staticmethod
     def set_hidden(pk, hidden, who):
@@ -7152,6 +7209,17 @@ class DocumentEmployeeApprove(models.Model):
     document = models.ForeignKey(Documents, db_index=True, on_delete=models.CASCADE)
     employee = models.ForeignKey(DoctorProfile, related_name="employee_approve", db_index=True, default=None, blank=True, null=True, help_text="Согласующий", on_delete=models.SET_NULL)
     time_approve = models.DateTimeField(null=True, blank=True, db_index=True, help_text="Время согласования исполнителем")
+    sort_order = models.PositiveIntegerField(default=0, help_text="Порядок в последовательном согласовании")
+    approval_lane = models.CharField(max_length=16, default="parallel", blank=True, help_text="Очередь или параллельное согласование")
+    sign_value = models.TextField(blank=True, default="", help_text="Отсоединённая подпись PDF")
+    sign_certificate = models.ForeignKey(
+        "directions.SignatureCertificateDetails",
+        null=True,
+        blank=True,
+        default=None,
+        on_delete=models.SET_NULL,
+        help_text="Сертификат подписи",
+    )
     create_at_approve = models.DateTimeField(null=True, blank=True, db_index=True, help_text="Время запроса согласования")
     who_create = models.ForeignKey(
         DoctorProfile, related_name="who_create_to_approve", db_index=True, default=None, blank=True, null=True, help_text="кто запросил согласование", on_delete=models.SET_NULL
@@ -7197,6 +7265,21 @@ class DocumentEmployeeApprove(models.Model):
         return Documents.CANCEL_APPROVE_GROUP in Documents._who_group_names(who, Documents.CANCEL_APPROVE_GROUP)
 
     @classmethod
+    def pending_count(cls, who):
+        if not who:
+            return 0
+        return (
+            Documents.objects.filter(
+                is_hidden=False,
+                documentemployeeapprove__employee_id=who.pk,
+                documentemployeeapprove__is_cancel=False,
+                documentemployeeapprove__time_approve__isnull=True,
+            )
+            .distinct()
+            .count()
+        )
+
+    @classmethod
     def chosen_row(cls, document, employee_id):
         chosen = None
         rows = cls.objects.filter(document=document, employee_id=employee_id).select_related("employee").order_by("pk")
@@ -7205,32 +7288,88 @@ class DocumentEmployeeApprove(models.Model):
         return chosen
 
     @classmethod
+    def _chosen_from_rows(cls, rows):
+        chosen = {}
+        for row in rows:
+            if not row.employee_id:
+                continue
+            chosen[row.employee_id] = cls._prefer(chosen.get(row.employee_id), row)
+        return sorted(chosen.values(), key=lambda row: ((row.sort_order or 0), row.pk))
+
+    @classmethod
+    def current_employee_id_from_rows(cls, rows):
+        for row in cls._chosen_from_rows(rows):
+            status = cls._status_code(row)
+            if status == "rejected":
+                return None
+            if status == "waiting":
+                return row.employee_id
+        return None
+
+    @classmethod
+    def lane_code(cls, row):
+        if getattr(row, "approval_lane", None) == Documents.APPROVAL_SEQUENTIAL:
+            return Documents.APPROVAL_SEQUENTIAL
+        return Documents.APPROVAL_PARALLEL
+
+    @classmethod
+    def _split_lanes(cls, rows):
+        sequential = []
+        parallel = []
+        for row in cls._chosen_from_rows(rows):
+            if cls.lane_code(row) == Documents.APPROVAL_SEQUENTIAL:
+                sequential.append(row)
+            else:
+                parallel.append(row)
+        return sequential, parallel
+
+    @classmethod
+    def decision_state_from_rows(cls, sequential):
+        for row in sequential:
+            status = cls._status_code(row)
+            if status == "rejected":
+                return "stopped", None
+            if status == "waiting":
+                return "sequential", row.employee_id
+        return "parallel", None
+
+    @classmethod
+    def decision_state(cls, document):
+        rows = cls.objects.filter(document=document, employee_id__isnull=False).order_by("sort_order", "pk")
+        sequential, _parallel = cls._split_lanes(rows)
+        return cls.decision_state_from_rows(sequential)
+
+    @classmethod
+    def current_employee_id(cls, document):
+        state, current_id = cls.decision_state(document)
+        if state == "sequential":
+            return current_id
+        return None
+
+    @classmethod
     def statuses_json(cls, document):
-        rows = list(cls.objects.filter(document=document, employee_id__isnull=False).select_related("employee").order_by("pk"))
+        rows = cls.objects.filter(document=document, employee_id__isnull=False).select_related("employee").order_by("sort_order", "pk")
+        sequential, parallel = cls._split_lanes(rows)
         from laboratory.utils import strdatetimeru
 
-        chosen = {}
-        order = []
-        for row in rows:
-            prev = chosen.get(row.employee_id)
-            if prev is None:
-                chosen[row.employee_id] = row
-                order.append(row.employee_id)
-                continue
-            chosen[row.employee_id] = cls._prefer(prev, row)
+        state, current_id = cls.decision_state_from_rows(sequential)
         result = []
-        for employee_id in order:
-            row = chosen[employee_id]
+        for row in sequential + parallel:
             if not row.employee:
                 continue
             status = cls._status_code(row)
+            own_turn = state == "sequential" and row.employee_id == current_id
+            parallel_turn = state == "parallel" and cls.lane_code(row) == Documents.APPROVAL_PARALLEL
+            if status == "waiting" and not own_turn and not parallel_turn:
+                status = "queued"
             decided_at = ""
-            if status != "waiting":
+            if status not in ("waiting", "queued"):
                 decided_at = strdatetimeru(row.time_approve) or ""
             result.append(
                 {
                     "id": row.employee_id,
                     "fio": row.employee.get_fio(),
+                    "lane": cls.lane_code(row),
                     "status": status,
                     "decidedAt": decided_at,
                     "comment": (row.note_cancel or "") if status == "rejected" else "",
@@ -7239,20 +7378,58 @@ class DocumentEmployeeApprove(models.Model):
         return result
 
     @classmethod
-    def approve(cls, document, who, comment=None):
+    def _ready_to_decide(cls, document, who):
         if not document or not who or not Documents.can_see_document(document, who):
-            return {"ok": False, "message": "Документ не найден"}
+            return None, {"ok": False, "message": "Документ не найден"}
+        waiting = cls.objects.filter(document=document, employee=who, is_cancel=False, time_approve__isnull=True)
+        if not waiting.exists():
+            return None, {"ok": False, "message": "Согласование не требуется"}
+        state, current_id = cls.decision_state(document)
+        if state == "stopped":
+            return None, {"ok": False, "message": "Согласование остановлено"}
+        if state == "sequential" and current_id != who.pk:
+            return None, {"ok": False, "message": "Сейчас очередь другого согласующего"}
+        if state == "parallel" and cls.lane_code(waiting.first()) == Documents.APPROVAL_SEQUENTIAL:
+            return None, {"ok": False, "message": "Сейчас очередь другого согласующего"}
+        return waiting, None
+
+    @classmethod
+    def sign_file(cls, document, who):
+        waiting, error = cls._ready_to_decide(document, who)
+        if error:
+            return error
+        if not document.approve_ecp:
+            return {"ok": False, "message": "Электронная подпись не требуется"}
+        if not waiting:
+            return {"ok": False, "message": "Согласование не требуется"}
+        import base64
+
+        from document_management.print_docx import render_document_pdf_bytes
+
+        pdf_bytes, pdf_error = render_document_pdf_bytes(document)
+        if pdf_error or not pdf_bytes:
+            return {"ok": False, "message": pdf_error or "Не удалось сделать PDF"}
+        return {"ok": True, "pdf": base64.b64encode(pdf_bytes).decode("ascii")}
+
+    @classmethod
+    def approve(cls, document, who, comment=None, sign_value=None, certificate=None):
         text = comment.strip() if isinstance(comment, str) else ""
         if len(text) > 130:
             return {"ok": False, "message": "Комментарий длиннее 130 символов"}
+        waiting, error = cls._ready_to_decide(document, who)
+        if error:
+            return error
+        needs_ecp = bool(document.approve_ecp) and not text
+        sign_text = str(sign_value or "").strip()
+        if needs_ecp and (not sign_text or not certificate):
+            return {"ok": False, "message": "Нужна электронная подпись"}
         from django.utils import timezone
 
         now = timezone.now()
-        waiting = cls.objects.filter(document=document, employee=who, is_cancel=False, time_approve__isnull=True)
-        if not waiting.exists():
-            return {"ok": False, "message": "Согласование не требуется"}
         if text:
-            waiting.update(time_approve=now, is_cancel=True, note_cancel=text)
+            waiting.update(time_approve=now, is_cancel=True, note_cancel=text, sign_value="", sign_certificate=None)
+        elif needs_ecp:
+            waiting.update(time_approve=now, is_cancel=False, note_cancel="", sign_value=sign_text, sign_certificate=certificate)
         else:
             waiting.update(time_approve=now, is_cancel=False, note_cancel="")
         cache = getattr(document, "_prefetched_objects_cache", None)
@@ -7263,6 +7440,8 @@ class DocumentEmployeeApprove(models.Model):
         if text:
             extra["comment"] = text
             log_type = Documents.LOG_REJECT
+        elif needs_ecp:
+            extra["ecp"] = True
         Documents.log_action(document.pk, log_type, who, extra)
         return {"ok": True, "approvalStatuses": cls.statuses_json(document)}
 
@@ -7270,12 +7449,12 @@ class DocumentEmployeeApprove(models.Model):
     def cancel(cls, document, who, employee_id):
         if not document or not who or not Documents.can_see_document(document, who):
             return {"ok": False, "message": "Документ не найден"}
-        if not cls.can_cancel(who):
-            return {"ok": False, "message": "Нет прав"}
         try:
             employee_id = int(employee_id)
         except (TypeError, ValueError):
             return {"ok": False, "message": "Согласующий не найден"}
+        if employee_id != who.pk:
+            return {"ok": False, "message": "Можно отменить только своё согласование"}
         row = cls.chosen_row(document, employee_id)
         if not row or not row.employee_id:
             return {"ok": False, "message": "Согласующий не найден"}
@@ -7286,9 +7465,9 @@ class DocumentEmployeeApprove(models.Model):
         extra = {"employeeFio": row.employee.get_fio() if row.employee else "", "status": status_label}
         if row.note_cancel:
             extra["comment"] = row.note_cancel
-        cls.objects.filter(document=document, employee_id=employee_id, is_cancel=False).update(time_approve=None, note_cancel="")
+        cls.objects.filter(document=document, employee_id=employee_id, is_cancel=False).update(time_approve=None, note_cancel="", sign_value="", sign_certificate=None)
         if status == "rejected":
-            cls.objects.filter(pk=row.pk).update(is_cancel=False, time_approve=None, note_cancel="")
+            cls.objects.filter(pk=row.pk).update(is_cancel=False, time_approve=None, note_cancel="", sign_value="", sign_certificate=None)
         cache = getattr(document, "_prefetched_objects_cache", None)
         if cache is not None:
             cache.pop("documentemployeeapprove_set", None)
@@ -7319,8 +7498,14 @@ class DocumentEmployeeApprove(models.Model):
         cache = getattr(document, "_prefetched_objects_cache", None) or {}
         prefetched = cache.get("documentemployeeapprove_set")
         if prefetched is not None:
-            return [row for row in prefetched if not row.is_cancel and row.employee_id]
-        return list(cls.objects.filter(document=document, is_cancel=False, employee_id__isnull=False).select_related("employee", "employee__podrazdeleniye", "who_create"))
+            rows = [row for row in prefetched if not row.is_cancel and row.employee_id]
+            rows.sort(key=lambda row: ((row.sort_order or 0), row.pk))
+            return rows
+        return list(
+            cls.objects.filter(document=document, is_cancel=False, employee_id__isnull=False)
+            .select_related("employee", "employee__podrazdeleniye", "who_create")
+            .order_by("sort_order", "pk")
+        )
 
     @classmethod
     def approvers_json(cls, document):
@@ -7333,23 +7518,25 @@ class DocumentEmployeeApprove(models.Model):
                 continue
             seen.add(row.employee_id)
             item = AddresseeGroup._employee_json(row.employee)
+            item["lane"] = cls.lane_code(row)
             item["whoCreate"] = row.who_create.get_fio() if row.who_create_id and row.who_create else ""
             item["createAtApprove"] = strdatetimeru(row.create_at_approve) or ""
             result.append(item)
         return result
 
     @classmethod
-    def set_approvers(cls, document, who, members):
-        if not Documents.can_see_document(document, who):
-            return {"ok": False, "message": "Документ не найден"}
-        if document.approval_journal_copy:
-            return {"ok": False, "message": "Документ заполняется из показателей куратора"}
-        if not cls.can_edit(document, who):
-            if Documents.document_is_confirmed(document):
-                return {"ok": False, "message": "Документ подтверждён"}
-            return {"ok": False, "message": "Нет прав"}
+    def stage_lists(cls, document):
+        rows = cls.approvers_json(document)
+        if Documents.approval_order_code(document) != Documents.APPROVAL_SEQUENTIAL:
+            return rows, []
+        primary = [row for row in rows if row.get("lane") == Documents.APPROVAL_SEQUENTIAL]
+        parallel = [row for row in rows if row.get("lane") == Documents.APPROVAL_PARALLEL]
+        return primary, parallel
+
+    @staticmethod
+    def _member_ids(members):
         if not isinstance(members, list):
-            return {"ok": False, "message": "Некорректный список"}
+            return None
         ids = []
         seen = set()
         for item in members:
@@ -7361,14 +7548,47 @@ class DocumentEmployeeApprove(models.Model):
             if doctor_id > 0 and doctor_id not in seen:
                 seen.add(doctor_id)
                 ids.append(doctor_id)
-        found = set(DoctorProfile.objects.filter(pk__in=ids).values_list("pk", flat=True))
-        valid_ids = [doctor_id for doctor_id in ids if doctor_id in found]
+        return ids
+
+    @classmethod
+    def set_approvers(cls, document, who, members, approval_order=None, parallel_members=None):
+        if not Documents.can_see_document(document, who):
+            return {"ok": False, "message": "Документ не найден"}
+        if document.approval_journal_copy:
+            return {"ok": False, "message": "Документ заполняется из показателей куратора"}
+        if not cls.can_edit(document, who):
+            if Documents.document_is_confirmed(document):
+                return {"ok": False, "message": "Документ подтверждён"}
+            return {"ok": False, "message": "Нет прав"}
+        ids = cls._member_ids(members)
+        if ids is None:
+            return {"ok": False, "message": "Некорректный список"}
+        mode = Documents.approval_order_code(document)
+        allowed = (Documents.APPROVAL_PARALLEL, Documents.APPROVAL_SEQUENTIAL)
+        new_mode = approval_order if approval_order in allowed else mode
+        parallel_ids = []
+        if new_mode == Documents.APPROVAL_SEQUENTIAL:
+            parallel_ids = cls._member_ids(parallel_members or [])
+            if parallel_ids is None:
+                return {"ok": False, "message": "Некорректный список"}
+        if set(ids) & set(parallel_ids):
+            return {"ok": False, "message": "Сотрудник уже есть в другом списке"}
+        lanes = [(doctor_id, Documents.APPROVAL_SEQUENTIAL if new_mode == Documents.APPROVAL_SEQUENTIAL else Documents.APPROVAL_PARALLEL) for doctor_id in ids]
+        lanes.extend((doctor_id, Documents.APPROVAL_PARALLEL) for doctor_id in parallel_ids)
+        found = set(DoctorProfile.objects.filter(pk__in=[doctor_id for doctor_id, _lane in lanes]).values_list("pk", flat=True))
+        lanes = [(doctor_id, lane) for doctor_id, lane in lanes if doctor_id in found]
+        valid_ids = [doctor_id for doctor_id, _lane in lanes]
         valid_set = set(valid_ids)
-        before_rows = cls.objects.filter(document=document, is_cancel=False, employee_id__isnull=False).order_by("pk").values_list("employee_id", flat=True)
-        before_ids = list(dict.fromkeys(before_rows))
+        before_ids = list(
+            dict.fromkeys(
+                cls.objects.filter(document=document, is_cancel=False, employee_id__isnull=False).order_by("sort_order", "pk").values_list("employee_id", flat=True)
+            )
+        )
         before_set = set(before_ids)
         added_ids = [doctor_id for doctor_id in valid_ids if doctor_id not in before_set]
         removed_ids = [doctor_id for doctor_id in before_ids if doctor_id not in valid_set]
+        order_changed = before_ids != valid_ids
+        mode_changed = new_mode != mode
         from django.utils import timezone
 
         now = timezone.now()
@@ -7379,31 +7599,55 @@ class DocumentEmployeeApprove(models.Model):
             else:
                 active.delete()
             existing = set(cls.objects.filter(document=document, is_cancel=False, employee_id__in=valid_set).values_list("employee_id", flat=True)) if valid_set else set()
-            cls.objects.bulk_create(
-                [
+            lane_index = {Documents.APPROVAL_SEQUENTIAL: 0, Documents.APPROVAL_PARALLEL: 0}
+            fresh = []
+            for doctor_id, lane in lanes:
+                index = lane_index[lane]
+                lane_index[lane] = index + 1
+                if doctor_id in existing:
+                    cls.objects.filter(document=document, employee_id=doctor_id, is_cancel=False).update(sort_order=index, approval_lane=lane)
+                    continue
+                fresh.append(
                     cls(
                         document=document,
                         employee_id=doctor_id,
                         who_create=who,
                         create_at_approve=now,
                         is_cancel=False,
+                        sort_order=index,
+                        approval_lane=lane,
                     )
-                    for doctor_id in valid_ids
-                    if doctor_id not in existing
-                ]
-            )
+                )
+            if fresh:
+                cls.objects.bulk_create(fresh)
+            if mode_changed:
+                Documents.objects.filter(pk=document.pk).update(approval_order=new_mode)
+                document.approval_order = new_mode
         cache = getattr(document, "_prefetched_objects_cache", None)
         if cache is not None:
             cache.pop("documentemployeeapprove_set", None)
-        if added_ids or removed_ids:
+        if added_ids or removed_ids or mode_changed or order_changed:
             fio_by_id = {doctor.pk: doctor.get_fio() for doctor in DoctorProfile.objects.filter(pk__in=added_ids + removed_ids)}
-            extra = {}
+            if new_mode == Documents.APPROVAL_SEQUENTIAL and parallel_ids:
+                order_label = "последовательно, затем параллельно"
+            elif new_mode == Documents.APPROVAL_SEQUENTIAL:
+                order_label = "последовательно"
+            else:
+                order_label = "параллельно"
+            extra = {"order": order_label}
             if added_ids:
                 extra["added"] = ", ".join(fio_by_id.get(doctor_id) or str(doctor_id) for doctor_id in added_ids)
             if removed_ids:
                 extra["removed"] = ", ".join(fio_by_id.get(doctor_id) or str(doctor_id) for doctor_id in removed_ids)
             Documents.log_action(document.pk, Documents.LOG_APPROVERS, who, extra)
-        return {"ok": True, "approvers": cls.approvers_json(document), "approvalStatuses": cls.statuses_json(document)}
+        primary, parallel = cls.stage_lists(document)
+        return {
+            "ok": True,
+            "approvers": primary,
+            "parallelApprovers": parallel,
+            "approvalStatuses": cls.statuses_json(document),
+            "approvalOrder": Documents.approval_order_code(document),
+        }
 
 
 class DocumentEmployeeSign(models.Model):
@@ -7924,6 +8168,8 @@ class DocumentRecent(models.Model):
         journal_pk = Documents.journal_filter_id(journal_id)
         if journal_pk:
             qs = qs.filter(document__type_document__journal_id=journal_pk)
+        if table:
+            qs = Documents.filter_registrar_journal(qs, "document__")
         offset = (page - 1) * page_size
         rows = list(qs[offset : offset + page_size + 1])
         has_more = len(rows) > page_size

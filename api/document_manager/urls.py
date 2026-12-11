@@ -68,6 +68,7 @@ urlpatterns = [
     path('documents/block', views.documents_block),
     path('documents/approvers', views.documents_approvers),
     path('documents/approve', views.documents_approve),
+    path('documents/approve-file', views.documents_approve_file),
     path('documents/approve-cancel', views.documents_approve_cancel),
     path('journals/list', views.journals_list),
     path('journals/update', views.journals_update),

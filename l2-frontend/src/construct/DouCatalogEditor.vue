@@ -270,6 +270,23 @@
               type="checkbox"
             >
           </label>
+          <span class="input-group-addon">ЭЦП</span>
+          <label class="plan-flag">
+            <input
+              v-model="approveEcp"
+              type="checkbox"
+              :disabled="!showApprove"
+            >
+          </label>
+        </div>
+        <div class="template-row">
+          <span class="input-group-addon">На подпись</span>
+          <label class="plan-flag">
+            <input
+              v-model="showSign"
+              type="checkbox"
+            >
+          </label>
         </div>
         <div
           class="template-row"
@@ -478,6 +495,8 @@ const props = defineProps<{
   isPlanValue?: boolean;
   isTestDefaultaValue?: boolean;
   showApproveValue?: boolean;
+  approveEcpValue?: boolean;
+  showSignValue?: boolean;
   testDefaultOwnerTitle?: string;
   creatorsValue?: CreatorPerson[];
   defaultTypeDocumentIdValue?: number | null;
@@ -517,6 +536,8 @@ const testOptions = ref<LayoutTemplateOption[]>([]);
 const isPlan = ref(false);
 const isTestDefaulta = ref(false);
 const showApprove = ref(true);
+const approveEcp = ref(false);
+const showSign = ref(true);
 const creators = ref<CreatorPerson[]>([]);
 const defaultTypeDocumentId = ref<number>(-1);
 const placeSectionId = ref<number>(-1);
@@ -648,6 +669,8 @@ const fill = () => {
   isPlan.value = Boolean(props.isPlanValue);
   isTestDefaulta.value = Boolean(props.isTestDefaultaValue);
   showApprove.value = props.showApproveValue !== false;
+  approveEcp.value = showApprove.value && Boolean(props.approveEcpValue);
+  showSign.value = props.showSignValue !== false;
   creators.value = (props.creatorsValue || []).map(row => ({
     id: row.id,
     fio: row.fio || '',
@@ -691,6 +714,8 @@ watch(
     props.isPlanValue,
     props.isTestDefaultaValue,
     props.showApproveValue,
+    props.approveEcpValue,
+    props.showSignValue,
     props.creatorsValue,
     props.defaultTypeDocumentIdValue,
     props.placeSectionIdValue,
@@ -703,6 +728,12 @@ watch(
   fill,
   { immediate: true },
 );
+
+watch(showApprove, (value) => {
+  if (!value) {
+    approveEcp.value = false;
+  }
+});
 
 const addTemplateById = (id: number) => {
   const option = layoutTemplates.value.find(row => row.id === id);
@@ -1005,6 +1036,8 @@ const save = async () => {
         isPlan: isPlan.value,
         isTestDefaulta: isTestDefaulta.value,
         showApprove: showApprove.value,
+        approveEcp: showApprove.value && approveEcp.value,
+        showSign: showSign.value,
         creatorIds: creators.value.map(row => row.id),
       };
     }

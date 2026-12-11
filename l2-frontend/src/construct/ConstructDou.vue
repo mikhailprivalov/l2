@@ -99,6 +99,8 @@
         :is-plan-value="selectedItem?.isPlan"
         :is-test-defaulta-value="selectedItem?.isTestDefaulta"
         :show-approve-value="selectedItem?.showApprove"
+        :approve-ecp-value="selectedItem?.approveEcp"
+        :show-sign-value="selectedItem?.showSign"
         :test-default-owner-title="testDefaultOwnerTitle"
         :creators-value="selectedItem?.creators"
         :default-type-document-id-value="selectedItem?.defaultTypeDocumentId"
@@ -214,6 +216,8 @@ interface CatalogItem {
   isPlan?: boolean;
   isTestDefaulta?: boolean;
   showApprove?: boolean;
+  approveEcp?: boolean;
+  showSign?: boolean;
   creators?: { id: number; fio: string; department?: string }[];
   defaultTypeDocumentId?: number | null;
   defaultTypeDocumentTitle?: string;
