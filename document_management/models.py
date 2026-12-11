@@ -7579,11 +7579,7 @@ class DocumentEmployeeApprove(models.Model):
         lanes = [(doctor_id, lane) for doctor_id, lane in lanes if doctor_id in found]
         valid_ids = [doctor_id for doctor_id, _lane in lanes]
         valid_set = set(valid_ids)
-        before_ids = list(
-            dict.fromkeys(
-                cls.objects.filter(document=document, is_cancel=False, employee_id__isnull=False).order_by("sort_order", "pk").values_list("employee_id", flat=True)
-            )
-        )
+        before_ids = list(dict.fromkeys(cls.objects.filter(document=document, is_cancel=False, employee_id__isnull=False).order_by("sort_order", "pk").values_list("employee_id", flat=True)))
         before_set = set(before_ids)
         added_ids = [doctor_id for doctor_id in valid_ids if doctor_id not in before_set]
         removed_ids = [doctor_id for doctor_id in before_ids if doctor_id not in valid_set]
