@@ -711,7 +711,8 @@ REQUESTS_JOURNAL_MAX_PERIOD_DAYS = 40
 REQUEST_ACCEPT_DOCTOR_CANNOT_CANCEL = False
 
 # True: «Сброс подтверждения» доступен только врачу, который подтвердил документ,
-# и только в пределах lab_reset_confirm_time_min. Если результат уже отправлен в РМИС или ЕГИСЗ — сброс запрещён.
+# и только в пределах lab_reset_confirm_time_min. Подтверждённая выписка это не отменяет.
+# Если результат уже отправлен в РМИС или ЕГИСЗ — сброс запрещён.
 # False: прежние правила (окно времени, группы, суперадмин).
 # Переопределение в laboratory/local_settings.py
 RESET_CONFIRM_ONLY_BY_AUTHOR = False
