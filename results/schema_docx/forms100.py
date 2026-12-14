@@ -312,6 +312,33 @@ def _read_docx_converted_pdf(temp_file_dir: str) -> bytes:
     return pdf_all.getvalue()
 
 
+def _setting_map_value(mapping, key):
+    if not isinstance(mapping, dict) or key is None:
+        return None
+    for candidate in (key, str(key)):
+        if candidate in mapping:
+            return mapping[candidate]
+    try:
+        key_int = int(key)
+    except (TypeError, ValueError):
+        return None
+    if key_int != key and key_int in mapping:
+        return mapping[key_int]
+    return None
+
+
+def _equipment_title(direction, iss):
+    from laboratory.settings import EQUIPMENT_TITLE
+
+    override = _setting_map_value(_setting_map_value(EQUIPMENT_TITLE, iss.research_id), direction.hospital_id)
+    if override is not None and str(override).strip():
+        return str(override).strip()
+    equipment = EquipmentReceive.objects.filter(napravleniye=direction).first()
+    if equipment:
+        return equipment.equipment_model.title or ""
+    return ""
+
+
 def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, user=None, **kwargs):
     current_template_file = None
     if kwargs.get('link', False) == "hospital":
@@ -337,10 +364,7 @@ def form_01(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
         anamnesis = direction.anamnesis
         direction_comment = direction.direction_comment
         converted_dt = _service_datetime_moscow(direction) or ""
-        equipment = EquipmentReceive.objects.filter(napravleniye=direction).first()
-        equipment_title = ''
-        if equipment:
-            equipment_title = equipment.equipment_model.title
+        equipment_title = _equipment_title(direction, iss)
 
         individula = direction.client.get_data_individual()
         meta_info = {
@@ -414,10 +438,7 @@ def form_02(direction: Napravleniya, iss: Issledovaniya, fwb, doc, leftnone, use
         anamnesis = direction.anamnesis
         direction_comment = direction.direction_comment
         converted_dt = _service_datetime_moscow(direction) or ""
-        equipment = EquipmentReceive.objects.filter(napravleniye=direction).first()
-        equipment_title = ''
-        if equipment:
-            equipment_title = equipment.equipment_model.title
+        equipment_title = _equipment_title(direction, iss)
 
         individula = direction.client.get_data_individual()
         if direction.doc_who_create:
