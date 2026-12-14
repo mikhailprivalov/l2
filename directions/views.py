@@ -2,6 +2,7 @@ import os.path
 import uuid
 from datetime import date, datetime
 from io import BytesIO
+from xml.sax.saxutils import escape
 
 import simplejson as json
 from django.conf import settings
@@ -16,8 +17,9 @@ from reportlab.graphics import renderPDF
 from reportlab.graphics.barcode import eanbc, qr, createBarcodeDrawing
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4, A6
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfdoc
 from reportlab.pdfbase import pdfmetrics
@@ -828,14 +830,39 @@ def print_direction(c: Canvas, n, dir: Napravleniya, format_a6: bool = False):
                 )
 
     if need_qr_code:
-        qr_value = translit(dir.client.individual.fio(), 'ru', reversed=True)
-        qr_code = qr.QrCodeWidget(qr_value)
-        qr_code.barWidth = 70
-        qr_code.barHeight = 70
-        qr_code.qrVersion = 1
-        d = Drawing()
-        d.add(qr_code)
-        renderPDF.draw(d, c, paddingx + (w / 2 * xn) + 200, 32 + (h / 2) * yn)
+        qr_size = 70
+        caption_style = ParagraphStyle(
+            "qr_caption",
+            fontName="OpenSans",
+            fontSize=6.5,
+            leading=7.5,
+            alignment=TA_CENTER,
+            textColor=colors.black,
+        )
+
+        def draw_labeled_qr(value, x, qr_bottom):
+            widget = qr.QrCodeWidget(value)
+            widget.barWidth = qr_size
+            widget.barHeight = qr_size
+            widget.qrVersion = 1
+            drawing = Drawing(qr_size, qr_size)
+            drawing.add(widget)
+            caption = Paragraph(escape(value), caption_style)
+            _, caption_height = caption.wrap(qr_size, 40)
+            renderPDF.draw(drawing, c, x, qr_bottom)
+            caption.drawOn(c, x, qr_bottom - caption_height - 1)
+            return caption_height
+
+        fio_value = translit(dir.client.individual.fio(), 'ru', reversed=True)
+        birth_date = dir.client.individual.bd() if dir.client.individual.birthday else ""
+        fio_caption_height = Paragraph(escape(fio_value), caption_style).wrap(qr_size, 40)[1]
+        date_caption_height = Paragraph(escape(birth_date), caption_style).wrap(qr_size, 40)[1] if birth_date else 0
+        qr_bottom = 42 + (h / 2) * yn + max(fio_caption_height, date_caption_height) + 1
+        c.saveState()
+        if birth_date:
+            draw_labeled_qr(birth_date, paddingx + (w / 2 * xn), qr_bottom)
+        draw_labeled_qr(fio_value, paddingx + (w / 2 * xn) + 200, qr_bottom)
+        c.restoreState()
 
     nn = 0
     if not dir.imported_from_rmis:
