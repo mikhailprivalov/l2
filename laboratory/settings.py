@@ -616,6 +616,9 @@ REQUEST_CREATION_FILE_EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "doc", "docx", 
 MAGAZINE_REPORT = {}
 # Полный путь до бинарника LibreOffice который выполняет конвертацию DOCX в PDF Переопределение в laboratory/local_settings.py
 COMMAND_DOCX_2_PDF = ""
+# Название оборудования в docx form_01 и form_02: {id услуги: {id больницы заявки: "название"}}.
+# Если пара не задана, берётся название оборудования снимка. Переопределение в laboratory/local_settings.py
+EQUIPMENT_TITLE = {}
 GROUP_USER_FOR_FILTER = []
 PERIOD_DAYS_SEND_RESULT_ECP = -1
 # Дней госпитализации по умолчанию (календарь коек: plan_date_in … plan_date_out включительно)

@@ -663,8 +663,8 @@ class Napravleniya(models.Model):
         return " ".join(value.split())
 
     @staticmethod
-    def paraclinic_protocol_text(iss):
-        parts = []
+    def paraclinic_protocol_field_rows(iss):
+        rows = []
         for group in directory.ParaclinicInputGroups.objects.filter(research_id=iss.research_id).order_by("order"):
             results = ParaclinicResult.objects.filter(issledovaniye=iss, field__group=group).select_related("field").order_by("field__order")
             for result in results:
@@ -672,8 +672,22 @@ class Napravleniya(models.Model):
                 if not value:
                     continue
                 title = (result.field.title or "").strip()
-                parts.append(f"{title}: {value}" if title else value)
+                rows.append((title, value))
+        return rows
+
+    @staticmethod
+    def paraclinic_protocol_text(iss):
+        parts = []
+        for title, value in Napravleniya.paraclinic_protocol_field_rows(iss):
+            parts.append(f"{title}: {value}" if title else value)
         return ". ".join(parts)
+
+    def confirmed_paraclinic_protocol_field_rows(self):
+        rows = []
+        confirmed = Issledovaniya.objects.filter(napravleniye=self, research__is_paraclinic=True, time_confirmation__isnull=False).order_by("pk")
+        for iss in confirmed:
+            rows.extend(Napravleniya.paraclinic_protocol_field_rows(iss))
+        return rows
 
     def refresh_paraclinic_text_result(self):
         from django.conf import settings
