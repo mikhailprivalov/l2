@@ -10,6 +10,7 @@ import datetime
 from io import BytesIO
 from pdf2docx import Converter
 from docx import Document
+from docx.shared import Pt
 from appconf.manager import SettingManager
 from api.extra_notification.sql_func import as_master_research_tuple
 from forms.sql_func import get_covid_to_json, get_extra_notification_data_for_pdf
@@ -59,14 +60,48 @@ def pdf(request):
     return response
 
 
-def _plain_text_docx(text, form_type):
+def _docx_response(doc, form_type):
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
-    doc = Document()
-    for line in str(text).splitlines() or [""]:
-        doc.add_paragraph(line)
     response['Content-Disposition'] = f'attachment; filename="form-{form_type}.docx"'
     doc.save(response)
     return response
+
+
+def _new_docx():
+    doc = Document()
+    body = doc.element.body
+    for child in list(body):
+        if child.tag.endswith('sectPr'):
+            continue
+        body.remove(child)
+    return doc
+
+
+def _add_docx_paragraph(doc, text):
+    paragraph = doc.add_paragraph(text)
+    paragraph_format = paragraph.paragraph_format
+    paragraph_format.space_before = Pt(0)
+    paragraph_format.space_after = Pt(0)
+    paragraph_format.line_spacing = 1
+    return paragraph
+
+
+def _plain_text_docx(text, form_type):
+    doc = _new_docx()
+    for line in str(text).splitlines() or [""]:
+        _add_docx_paragraph(doc, line)
+    return _docx_response(doc, form_type)
+
+
+def _protocol_fields_docx(rows, form_type):
+    doc = _new_docx()
+    for index, (title, value) in enumerate(rows):
+        if index:
+            _add_docx_paragraph(doc, "")
+        if title:
+            _add_docx_paragraph(doc, title)
+        _add_docx_paragraph(doc, value)
+    return _docx_response(doc, form_type)
 
 
 def docx(request):
@@ -76,7 +111,10 @@ def docx(request):
         if direction_id and str(direction_id).isdigit():
             from directions.models import Napravleniya
 
-            direction = Napravleniya.objects.filter(pk=int(direction_id)).only("text_result").first()
+            direction = Napravleniya.objects.filter(pk=int(direction_id)).first()
+            rows = direction.confirmed_paraclinic_protocol_field_rows() if direction else []
+            if rows:
+                return _protocol_fields_docx(rows, t or "113.01")
             text = (direction.text_result or "").strip() if direction else ""
             if text:
                 return _plain_text_docx(text, t or "113.01")
