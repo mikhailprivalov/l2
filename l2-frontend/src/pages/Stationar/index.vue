@@ -696,7 +696,7 @@
               Сохранить и подтвердить
             </button>
             <button
-              v-if="row.confirmed && row.allow_reset_confirm && (!row.forbidden_edit || can_reset_transfer)"
+              v-if="row.confirmed && row.allow_reset_confirm"
               class="btn btn-blue-nb"
               @click="reset_confirm(row)"
             >
@@ -1223,14 +1223,6 @@ export default {
     fte() {
       return this.$store.getters.modules.l2_fast_templates;
     },
-    can_reset_transfer() {
-      for (const g of this.$store.getters.user_data.groups || []) {
-        if (g === 'Сброс подтверждения переводного эпикриза') {
-          return true;
-        }
-      }
-      return false;
-    },
     is_stationar_doctor() {
       return (this.$store.getters.user_data.groups || []).includes('Врач стационара');
     },
@@ -1700,7 +1692,7 @@ export default {
             // eslint-disable-next-line no-param-reassign
             iss.saved = true;
             // eslint-disable-next-line no-param-reassign
-            iss.allow_reset_confirm = !data.forbidden_edit || this.can_reset_transfer;
+            iss.allow_reset_confirm = !!data.allow_reset_confirm;
             // eslint-disable-next-line no-param-reassign
             iss.confirmed = true;
             // eslint-disable-next-line no-param-reassign

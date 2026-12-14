@@ -2972,10 +2972,6 @@ class Issledovaniya(models.Model):
     def reset_confirm_denied_message(self, user: User):
         if not RESET_CONFIRM_ONLY_BY_AUTHOR:
             return None
-        from api.stationar.stationar_func import forbidden_edit_dir
-
-        if forbidden_edit_dir(self.napravleniye_id):
-            return "Редактирование запрещено. Запросите сброс подтверждения у администратора"
         direction = self.napravleniye
         if direction and direction.is_sent_to_rmis_or_egisz():
             return "Сброс подтверждения запрещён: документ отправлен в РМИС или ЕГИСЗ"
@@ -2991,8 +2987,6 @@ class Issledovaniya(models.Model):
         if not self.time_confirmation:
             return False
         if RESET_CONFIRM_ONLY_BY_AUTHOR:
-            if forbidden_edit_dir(self.napravleniye_id):
-                return False
             direction = self.napravleniye
             if direction and direction.is_sent_to_rmis_or_egisz():
                 return False

@@ -2043,7 +2043,9 @@ def directions_paraclinic_form(request):
                     "saved": i.time_save is not None,
                     "confirmed": i.time_confirmation is not None,
                     "confirmed_at": None if not i.time_confirmation else time.mktime(timezone.localtime(i.time_confirmation).timetuple()),
-                    "allow_reset_confirm": i.allow_reset_confirm(request.user) and (not more_forbidden or TADP in i.research.title),
+                    "allow_reset_confirm": (
+                        i.allow_reset_confirm(request.user) if RESET_CONFIRM_ONLY_BY_AUTHOR else i.allow_reset_confirm(request.user) and (not more_forbidden or TADP in i.research.title)
+                    ),
                     "more": [x.research_id for x in Issledovaniya.objects.filter(parent=i)],
                     "sub_directions": [],
                     "recipe": [],
@@ -3094,6 +3096,7 @@ def directions_paraclinic_result(request):
         forbidden_edit = forbidden_edit_dir(iss.napravleniye_id)
         response["forbidden_edit"] = forbidden_edit or more_forbidden
         response["soft_forbidden"] = not forbidden_edit
+        response["allow_reset_confirm"] = iss.allow_reset_confirm(request.user)
 
     return JsonResponse(response)
 
