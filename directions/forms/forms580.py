@@ -4,6 +4,7 @@ import os.path
 import sys
 from copy import deepcopy
 from io import BytesIO
+from xml.sax.saxutils import escape
 from typing import List, Union
 import simplejson as json
 from reportlab.graphics.shapes import Drawing
@@ -13,7 +14,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm, cm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, PageBreak
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, PageBreak, Flowable
 from transliterate import translit
 
 from directions.models import Napravleniya
@@ -84,7 +85,7 @@ def form_01(request_data):
 
     buffer = BytesIO()
     pagesize = (80 * mm, 250 * mm)
-    doc = SimpleDocTemplate(buffer, pagesize=pagesize, leftMargin=2 * mm, rightMargin=5 * mm, topMargin=1 * mm, bottomMargin=1 * mm, allowSplitting=1, title="Форма {}".format("80 мм"))
+    doc = SimpleDocTemplate(buffer, pagesize=pagesize, leftMargin=2 * mm, rightMargin=5 * mm, topMargin=4.5 * mm, bottomMargin=1 * mm, allowSplitting=1, title="Форма {}".format("80 мм"))
     styleSheet = getSampleStyleSheet()
     style = styleSheet["Normal"]
     style.fontName = "PTAstraSerifReg"
@@ -112,6 +113,15 @@ def form_01(request_data):
 
     styleCenterTitle = deepcopy(styleCenter)
     styleCenterTitle.fontSize = 14
+
+    styleQrFio = deepcopy(style)
+    styleQrFio.fontName = "PTAstraSerifBold"
+    styleQrFio.fontSize = 7
+    styleQrFio.leading = 8.5
+    styleQrFio.alignment = TA_CENTER
+    styleQrFio.firstLineIndent = 0
+    styleQrFio.spaceBefore = 0
+    styleQrFio.spaceAfter = 0
 
     styleTypeResearch = deepcopy(style)
     styleTypeResearch.firstLineIndent = -0.5 * mm
@@ -289,34 +299,56 @@ def form_01(request_data):
 
         if need_qr_code:
             qr_value = translit(dir.client.individual.fio(), 'ru', reversed=True)
-            qr_code = qr.QrCodeWidget(qr_value)
-            qr_code.barWidth = 70
-            qr_code.barHeight = 70
-            qr_code.qrVersion = 1
-            d = Drawing()
-            d.add(qr_code)
+            birth_date = dir.client.individual.bd() if dir.client.individual.birthday else ""
+            qr_draw_size = 64 / 1.3
+            side_margin = 4 * mm
+            page_width = 80 * mm
+            frame_left = 2 * mm + 6
 
-            bcd = createBarcodeDrawing('QR', value=qr_value, width=70, height=70, humanReadable=0)
-            bcd.hAlign = 'LEFT'
-
-            opinion = [
-                [
-                    bcd,
-                ],
-            ]
-
-            tbl = Table(opinion, colWidths=(80 * mm))
-            tbl.setStyle(
-                TableStyle(
-                    [
-                        ('GRID', (0, 0), (-1, -1), 0.1, colors.white),
-                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-                        ('LEFTPADDING', (0, 0), (-1, -1), 10 * mm),
-                    ]
+            def qr_column(value):
+                drawing = createBarcodeDrawing('QR', value=value, width=qr_draw_size, height=qr_draw_size, humanReadable=0, barBorder=0)
+                drawing.hAlign = 'CENTER'
+                caption = Paragraph("<br/>".join(escape(word) for word in value.split() if word), styleQrFio)
+                column = Table([[drawing], [caption]], colWidths=(qr_draw_size,))
+                column.setStyle(
+                    TableStyle(
+                        [
+                            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                            ('TOPPADDING', (0, 0), (-1, 0), 0),
+                            ('BOTTOMPADDING', (0, 0), (-1, 0), 0),
+                            ('TOPPADDING', (0, 1), (-1, 1), 0.4 * mm),
+                            ('BOTTOMPADDING', (0, 1), (-1, 1), 0),
+                        ]
+                    )
                 )
-            )
+                return column
+
+            class EdgeQrPair(Flowable):
+                def __init__(self, left, right):
+                    super().__init__()
+                    self.left = left
+                    self.right = right
+
+                def wrap(self, aw, ah):
+                    self._lw, self._lh = self.left.wrap(qr_draw_size + 2, ah) if self.left else (0, 0)
+                    self._rw, self._rh = self.right.wrap(qr_draw_size + 2, ah) if self.right else (0, 0)
+                    self.width = aw
+                    self.height = max(self._lh, self._rh)
+                    return self.width, self.height
+
+                def draw(self):
+                    if self.left:
+                        self.left.drawOn(self.canv, side_margin - frame_left, self.height - self._lh)
+                    if self.right:
+                        right_x = page_width - frame_left - side_margin - self._rw
+                        self.right.drawOn(self.canv, right_x, self.height - self._rh)
+
+            date_column = qr_column(birth_date) if birth_date else None
             objs.append(Spacer(1, 1.7 * mm))
-            objs.append(tbl)
+            objs.append(EdgeQrPair(date_column, qr_column(qr_value)))
         if is_laboratory:
             objs.append(Spacer(1, 8 * cm))
         objs.append(Spacer(1, 7 * mm))
