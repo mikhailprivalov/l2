@@ -2044,9 +2044,7 @@ def directions_paraclinic_form(request):
                     "confirmed": i.time_confirmation is not None,
                     "confirmed_at": None if not i.time_confirmation else time.mktime(timezone.localtime(i.time_confirmation).timetuple()),
                     "allow_reset_confirm": (
-                        i.allow_reset_confirm(request.user)
-                        if RESET_CONFIRM_ONLY_BY_AUTHOR
-                        else i.allow_reset_confirm(request.user) and (not more_forbidden or TADP in i.research.title)
+                        i.allow_reset_confirm(request.user) if RESET_CONFIRM_ONLY_BY_AUTHOR else i.allow_reset_confirm(request.user) and (not more_forbidden or TADP in i.research.title)
                     ),
                     "more": [x.research_id for x in Issledovaniya.objects.filter(parent=i)],
                     "sub_directions": [],
