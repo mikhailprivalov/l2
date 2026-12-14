@@ -343,7 +343,7 @@ def form_01(request_data):
                     if self.left:
                         self.left.drawOn(self.canv, side_margin - frame_left, self.height - self._lh)
                     if self.right:
-                        right_x = page_width - frame_left - side_margin - self._rw
+                        right_x = page_width - frame_left - side_margin - self._rw - 1 * cm
                         self.right.drawOn(self.canv, right_x, self.height - self._rh)
 
             date_column = qr_column(birth_date) if birth_date else None
