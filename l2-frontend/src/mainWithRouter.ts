@@ -4,6 +4,7 @@ import VueMeta from 'vue-meta';
 import { POSITION } from 'vue-toastification/src/ts/constants';
 
 import App from '@/App.vue';
+import { registerAreaRoutes } from '@/pages/RequestAreas/navigation';
 
 import registerHooks from './registerHooks';
 import registerVue from './registerVue';
@@ -976,6 +977,8 @@ const router = new Router({
     },
   ],
 });
+
+registerAreaRoutes(router);
 
 router.beforeEach(async (to, from, next) => {
   if (to.path === from.path && to.hash !== from.hash) {
