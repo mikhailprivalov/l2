@@ -4,7 +4,7 @@ from django.contrib.auth.decorators import user_passes_test
 from django.http import HttpResponseRedirect
 from urllib.parse import quote
 
-from laboratory.settings import DOCUMENT_MANAGER_FOR_ALL, DOCUMENT_MANAGER_VIEW_GROUP, USE_COMBO_ROLE
+from laboratory.settings import DOCUMENT_MANAGER_FOR_ALL, DOCUMENT_MANAGER_VIEW_GROUP, DOCUMENT_REGISTRAR_VIEW_GROUP, USE_COMBO_ROLE
 
 
 def group_required(*group_names):
@@ -14,6 +14,10 @@ def group_required(*group_names):
         if DOCUMENT_MANAGER_FOR_ALL and DOCUMENT_MANAGER_VIEW_GROUP in group_names:
             return u.is_active
 
+        names = list(group_names)
+        if DOCUMENT_MANAGER_VIEW_GROUP in names and DOCUMENT_REGISTRAR_VIEW_GROUP not in names:
+            names.append(DOCUMENT_REGISTRAR_VIEW_GROUP)
+
         groups_user = [str(x) for x in u.groups.all()]
         detail_user_group = []
         for i in groups_user:
@@ -21,12 +25,12 @@ def group_required(*group_names):
                 detail_user_group.extend(USE_COMBO_ROLE.get(i))
 
         is_user_has_true_group = False
-        for i in group_names:
+        for i in names:
             if i in detail_user_group:
                 is_user_has_true_group = True
                 break
 
-        return u.is_active and (u.is_superuser or bool(u.groups.filter(name__in=group_names)) or is_user_has_true_group)
+        return u.is_active and (u.is_superuser or bool(u.groups.filter(name__in=names)) or is_user_has_true_group)
 
     return user_passes_test(in_group)
 

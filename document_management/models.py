@@ -75,8 +75,6 @@ def _fold_search(search):
 class AddresseeGroup(models.Model):
     ALL_ID = 0
     ALL_TITLE = "Все"
-    ALL_GROUP = "Все адресаты"
-    CONSTRUCTOR_GROUP = "Конструктор: ДОУ"
 
     title = models.CharField(max_length=128, blank=True, null=True)
     hide = models.BooleanField(default=False, blank=True, db_index=True)
@@ -125,19 +123,11 @@ class AddresseeGroup(models.Model):
 
     @classmethod
     def can_see_all(cls, user):
-        if not user:
-            return False
-        if getattr(user, "is_superuser", False):
-            return True
-        return user.groups.filter(name=cls.ALL_GROUP).exists()
+        return bool(getattr(user, "is_authenticated", False))
 
     @classmethod
     def can_list_all_employees(cls, user, doctor=None):
-        if cls.can_see_all(user):
-            return True
-        if doctor and doctor.has_group(cls.CONSTRUCTOR_GROUP):
-            return True
-        return bool(user and user.groups.filter(name=cls.CONSTRUCTOR_GROUP).exists())
+        return cls.can_see_all(user)
 
     @classmethod
     def empty_employees(cls, page=1, page_size=100):
