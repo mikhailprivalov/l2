@@ -4853,12 +4853,43 @@ def eds_documents(request):
     if not direction.is_all_confirm():
         return status_response(False, 'Направление должно быть подтверждено!')
 
-    documents = process_to_sign_direction(direction, pk, request.user, iss_obj)
+    cda_notice = []
+    documents = process_to_sign_direction(direction, pk, request.user, iss_obj, cda_notice=cda_notice)
 
-    return JsonResponse({"documents": documents, "edsTitle": direction.get_eds_title(), "executors": direction.get_executors()})
+    result = {"documents": documents, "edsTitle": direction.get_eds_title(), "executors": direction.get_executors()}
+    if cda_notice:
+        result["error"] = True
+        result["message"] = cda_notice[0]
+    return JsonResponse(result)
 
 
-def process_to_sign_direction(direction, pk, user, iss_obj):
+def _snils_digits(value):
+    return ''.join(ch for ch in str(value or '') if ch.isdigit())
+
+
+def cda_template_snils_error(direction, iss_obj, cda_eds_data):
+    """Не формировать CDA из шаблона услуги, если нет СНИЛС пациента или врача."""
+    missing = []
+    patient_snils = ((cda_eds_data or {}).get('data') or {}).get('patient', {}).get('snils')
+    if not _snils_digits(patient_snils):
+        missing.append('в карте пациента нет СНИЛС')
+
+    doctor = iss_obj.doc_confirmation if iss_obj else None
+    if doctor is not None and doctor.replace_doctor_cda_id:
+        doctor = doctor.replace_doctor_cda
+    if not _snils_digits(getattr(doctor, 'snils', None)):
+        fio = doctor.get_fio() if doctor else ''
+        if fio:
+            missing.append(f'у врача {fio} не указан СНИЛС в профиле')
+        else:
+            missing.append('у врача не указан СНИЛС в профиле')
+
+    if not missing:
+        return None
+    return 'CDA не сформирован: ' + '; '.join(missing)
+
+
+def process_to_sign_direction(direction, pk, user, iss_obj, cda_notice=None):
     required_signatures = direction.required_signatures(need_save=True)
 
     documents = []
@@ -4876,6 +4907,7 @@ def process_to_sign_direction(direction, pk, user, iss_obj):
     cda_eds_data = get_cda_data(pk)
 
     for d in DirectionDocument.objects.filter(direction=direction, last_confirmed_at=last_time_confirm):
+        omit_cda = False
         signatures = {}
         has_signatures = DocumentSign.objects.filter(document=d)
 
@@ -4921,7 +4953,14 @@ def process_to_sign_direction(direction, pk, user, iss_obj):
                         cda_data = cdator_gen_xml(cda_eds_data["generatorName"], direction_data=cda_eds_data["data"])
                         cda_xml = cda_data.get('result', {}).get('content')
                     else:
-                        cda_xml = gen_result_cda_files(iss_obj.research.cda_template_file, cda_eds_data["data"])
+                        snils_error = cda_template_snils_error(direction, iss_obj, cda_eds_data)
+                        if snils_error:
+                            cda_xml = None
+                            omit_cda = True
+                            if cda_notice is not None:
+                                cda_notice.append(snils_error)
+                        else:
+                            cda_xml = gen_result_cda_files(iss_obj.research.cda_template_file, cda_eds_data["data"])
                 else:
                     cda_xml = render_cda(service=cda_eds_data['title'], direction_data=cda_eds_data)
                 filename = f"{pk}–{last_time_confirm}.cda.xml"
@@ -4948,6 +4987,9 @@ def process_to_sign_direction(direction, pk, user, iss_obj):
             "signatures": signatures,
             "vi_id": direction.vi_id,
         }
+
+        if omit_cda and d.file_type == DirectionDocument.CDA and not d.file:
+            continue
 
         documents.append(document)
     return documents

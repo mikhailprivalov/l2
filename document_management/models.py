@@ -288,7 +288,7 @@ class AddresseeGroup(models.Model):
             hospital_id=hospital_pk,
         ).select_related("user", "podrazdeleniye")
         if signers_only:
-            doctors = doctors.filter(can_sign_documents=True)
+            doctors = doctors.filter(can_send_egisz=True)
         if group_id and group_id > 0:
             doctors = doctors.filter(addressee_group_members__group_id=group_id)
         query = (query or "").strip()

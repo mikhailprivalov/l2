@@ -131,7 +131,7 @@ class DoctorProfile(models.Model):
     dismissed = models.BooleanField(default=False, help_text="Уволен")
     is_structure_data_in_protocol = models.BooleanField(default=False, help_text="Только структурированные текст в протоколе")
     is_curator = models.BooleanField(default=False, help_text="Куратор показателей в мониторинге")
-    can_sign_documents = models.BooleanField(default=False, blank=True, help_text="Может подписывать документы")
+    can_send_egisz = models.BooleanField(default=False, blank=True, help_text="Отправлять в ЕГИСЗ")
     is_chief = models.BooleanField(default=False, blank=True, help_text="Руководитель")
     can_send_remd = models.BooleanField(default=False, blank=True, help_text='Можно ставить в очередь на отправку в РЭМД направления, подтверждённые этим врачом')
     service_code_ambulatory = models.CharField(max_length=255, default="", blank=True)

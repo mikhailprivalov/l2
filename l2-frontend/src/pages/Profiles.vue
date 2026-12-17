@@ -534,9 +534,9 @@
                   style="height: 34px; text-align: left"
                 >
                   <input
-                    v-model="user.canSignDocuments"
+                    v-model="user.canSendEgisz"
                     type="checkbox"
-                  > Может подписывать документы
+                  > Отправлять в ЕГИСЗ
                 </label>
               </div>
             </div>
@@ -1264,7 +1264,7 @@ const user = ref({
   date_stop_external_access: '',
   resource_schedule: [],
   notControlAnketa: false,
-  canSignDocuments: false,
+  canSendEgisz: false,
   isChief: false,
   date_extract_employee: '',
   date_stop_certificate: '',
@@ -1584,7 +1584,7 @@ const close = async () => {
     date_stop_external_access: '',
     resource_schedule: [],
     notControlAnketa: false,
-    canSignDocuments: false,
+    canSendEgisz: false,
     isChief: false,
     date_extract_employee: '',
     date_stop_certificate: '',
