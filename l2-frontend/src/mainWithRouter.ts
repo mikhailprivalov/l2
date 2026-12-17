@@ -877,8 +877,7 @@ const router = new Router({
       meta: {
         title: 'ДОУ-Р',
         fullPageLayout: true,
-        groups: ['ДОУ: просмотр документов'],
-        openIfModule: 'document_manager_for_all',
+        groups: ['ДОУ-Р'],
       },
     },
     {

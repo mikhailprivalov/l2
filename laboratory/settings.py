@@ -587,6 +587,8 @@ CDA_TOPIC_ID_FOR_DOCUMENT_MANAGER = -1
 # Кнопка и страница ДОУ доступны всем авторизованным. Переопределение в laboratory/local_settings.py
 DOCUMENT_MANAGER_VIEW_GROUP = "ДОУ: просмотр документов"
 DOCUMENT_MANAGER_FOR_ALL = False
+# Кнопка и страница /ui/document-registrar. Не открывается флагом DOCUMENT_MANAGER_FOR_ALL.
+DOCUMENT_REGISTRAR_VIEW_GROUP = "ДОУ-Р"
 # Регистратор /ui/document-registrar. Списки pk подразделений (Podrazdeleniya), подразделение врача — DoctorProfile.podrazdeleniye.
 # Подразделение из SIGNED: слева и в бейдже журнала только подписанные документы (есть подпись, в адресатах есть руководитель).
 # Подразделение из CONFIRMED и любое, кого нет в SIGNED: только подтверждённые. Если подразделение в обоих списках, действует SIGNED.
