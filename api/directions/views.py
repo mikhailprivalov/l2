@@ -94,6 +94,7 @@ from laboratory.settings import (
     DICOM_SERVERS,
     TUBE_MAX_RESEARCH_WITH_SHARE,
     CDA_ID_FOR_DATE_CLOSE_CASE,
+    CDA_CHECK_CAN_SEND_EGISZ,
     WEB_PLUGIN_LINK_STUDY,
     NOT_CONTROL_VISIT_RESEARCH_ID,
     IS_WITHOUT_LIMIT_PARALINIC_ALWAYS,
@@ -103,6 +104,7 @@ from laboratory.settings import (
     DESCRIPTIVE_CONFIRM_GROUPS,
     USE_COMBO_ROLE,
     RESET_CONFIRM_ONLY_BY_AUTHOR,
+    CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR,
 )
 from laboratory.utils import current_year, strdateru, strdatetime, strdate, strdatetimeru, strtime, tsdatetime, start_end_year, strfdatetime, current_time, replace_tz
 from pharmacotherapy.models import ProcedureList, ProcedureListTimes, Drugs, FormRelease, MethodsReception
@@ -440,7 +442,7 @@ def queue_send_egisz(request):
             rejected["doctor"].append(pk)
             continue
         hospital = direction.hospital or (direction.doc.hospital if direction.doc_id else None)
-        if not hospital or not hospital.can_send_remd:
+        if not hospital or not hospital.can_send_egisz:
             rejected["hospital"].append(pk)
             continue
         accepted.append(pk)
@@ -451,7 +453,7 @@ def queue_send_egisz(request):
     reason_titles = {
         "missing": "не найдены",
         "doctor": "у подтвердившего врача не включена отправка в РЭМД",
-        "hospital": "у больницы-создателя не включена отправка в РЭМД",
+        "hospital": "у больницы-создателя не включена отправка в ЕГИСЗ",
     }
     skipped_parts = []
     for key, title in reason_titles.items():
@@ -2535,6 +2537,20 @@ def _user_can_confirm_descriptive_result(user, groups, is_tadp):
     return bool(is_tadp and "t, ad, p" in effective_groups)
 
 
+def _protocol_confirm_acceptor_error(direction, doctor):
+    if not CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR:
+        return None
+    acceptor_id = direction.accept_who_doctor_id if direction else None
+    if doctor and acceptor_id and acceptor_id == doctor.pk:
+        return None
+    fio = ""
+    if direction and acceptor_id:
+        fio = direction.accept_who_doctor.get_fio()
+    if fio:
+        return f"Подтвердить протокол может только врач, который принял заявку на себя ({fio})"
+    return "Подтвердить протокол может только врач, который принял заявку на себя"
+
+
 @group_required(
     "Вспомогательные документы",
     "Врач параклиники",
@@ -2608,6 +2624,11 @@ def directions_paraclinic_result(request):
         if with_confirm and not _user_can_confirm_descriptive_result(request.user, g, tadp):
             response["message"] = "Подтверждение запрещено"
             return JsonResponse(response)
+        if with_confirm:
+            acceptor_error = _protocol_confirm_acceptor_error(iss.napravleniye, request.user.doctorprofile)
+            if acceptor_error:
+                response["message"] = acceptor_error
+                return JsonResponse(response)
         parent_child_data = rb.get('parent_child_data', None)
         slave_reserch = HospitalService.objects.filter(slave_research=iss.research).first()
         if parent_child_data and slave_reserch:
@@ -3121,6 +3142,10 @@ def directions_paraclinic_confirm(request):
         more_forbidden = "Врач параклиники" not in g and "Врач консультаций" not in g and "Врач стационара" not in g and "t, ad, p" in g
         if forbidden_edit_dir(iss.napravleniye_id) or (more_forbidden and not tadp):
             response["message"] = "Редактирование запрещено"
+            return JsonResponse(response)
+        acceptor_error = _protocol_confirm_acceptor_error(iss.napravleniye, request.user.doctorprofile)
+        if acceptor_error:
+            response["message"] = acceptor_error
             return JsonResponse(response)
         t = timezone.now()
         if not iss.napravleniye.visit_who_mark or not iss.napravleniye.visit_date:
@@ -4868,13 +4893,14 @@ def _snils_digits(value):
 
 
 def cda_template_snils_error(direction, iss_obj, cda_eds_data):
-    """Не формировать CDA из шаблона услуги, если нет СНИЛС пациента или врача."""
+    """Не формировать CDA из шаблона услуги, если нет СНИЛС или, при включённой настройке, права отправки в ЕГИСЗ."""
     missing = []
     patient_snils = ((cda_eds_data or {}).get('data') or {}).get('patient', {}).get('snils')
     if not _snils_digits(patient_snils):
         missing.append('в карте пациента нет СНИЛС')
 
-    doctor = iss_obj.doc_confirmation if iss_obj else None
+    confirm_doctor = iss_obj.doc_confirmation if iss_obj else None
+    doctor = confirm_doctor
     if doctor is not None and doctor.replace_doctor_cda_id:
         doctor = doctor.replace_doctor_cda
     if not _snils_digits(getattr(doctor, 'snils', None)):
@@ -4883,6 +4909,23 @@ def cda_template_snils_error(direction, iss_obj, cda_eds_data):
             missing.append(f'у врача {fio} не указан СНИЛС в профиле')
         else:
             missing.append('у врача не указан СНИЛС в профиле')
+
+    if CDA_CHECK_CAN_SEND_EGISZ:
+        if not confirm_doctor or not confirm_doctor.can_send_egisz:
+            fio = confirm_doctor.get_fio() if confirm_doctor else ''
+            if fio:
+                missing.append(f'у врача {fio}, подтвердившего протокол, не включена отправка в ЕГИСЗ')
+            else:
+                missing.append('у врача, подтвердившего протокол, не включена отправка в ЕГИСЗ')
+        hospital = direction.hospital if direction else None
+        if hospital is None and direction is not None and direction.doc_id:
+            hospital = direction.doc.hospital
+        if not hospital or not hospital.can_send_egisz:
+            title = (hospital.short_title or hospital.title) if hospital else ''
+            if title:
+                missing.append(f'у больницы «{title}», в которой создано направление, не включена отправка в ЕГИСЗ')
+            else:
+                missing.append('у больницы, в которой создано направление, не включена отправка в ЕГИСЗ')
 
     if not missing:
         return None

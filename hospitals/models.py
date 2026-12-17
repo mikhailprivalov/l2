@@ -118,7 +118,7 @@ class Hospitals(models.Model):
     request_allow_cito = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Cito")
     request_allow_dynamic = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Динамика")
     request_allow_express = models.BooleanField(default=True, blank=True, help_text="Создание заявки: показывать Экспресс")
-    can_send_remd = models.BooleanField(default=False, blank=True, help_text='Можно ставить направления этой больницы-создателя в очередь на отправку в РЭМД')
+    can_send_egisz = models.BooleanField(default=False, blank=True, help_text='Отправлять в ЕГИСЗ')
     pdf_confirm_profile = models.ForeignKey(
         "users.DoctorProfile",
         blank=True,

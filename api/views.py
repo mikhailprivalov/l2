@@ -2386,6 +2386,7 @@ def organization_data(request):
         "hide": hospital.hide,
         "timeZone": hospital.time_zone or "",
         "strictDataOwnership": hospital.strict_data_ownership,
+        "canSendEgisz": hospital.can_send_egisz,
         "defaultFinSource": hospital.default_fin_source_id,
         "finSources": [{"id": source.pk, "label": f"{source.base.title} — {source.title}"} for source in fin_sources],
         "disabledFinSources": [source.pk for source in fin_sources if source.pk in disabled_fin_source_ids],
@@ -2553,6 +2554,7 @@ def organization_data_update(request):
         "requestAllowDynamic": bool,
         "requestAllowExpress": bool,
         "pdfConfirmProfile": int,
+        "canSendEgisz": bool,
     }
 
     data = data_parse(
@@ -2583,6 +2585,7 @@ def organization_data_update(request):
             "requestAllowDynamic": True,
             "requestAllowExpress": True,
             "pdfConfirmProfile": None,
+            "canSendEgisz": False,
         },
     )
 
@@ -2619,6 +2622,7 @@ def organization_data_update(request):
     request_allow_dynamic = bool(data[30])
     request_allow_express = bool(data[31])
     pdf_confirm_profile_id = data[32]
+    can_send_egisz = bool(data[33])
 
     if not title:
         return status_response(False, "Название не может быть пустым")
@@ -2669,6 +2673,7 @@ def organization_data_update(request):
         "hide": hospital.hide,
         "time_zone": hospital.time_zone,
         "strict_data_ownership": hospital.strict_data_ownership,
+        "can_send_egisz": hospital.can_send_egisz,
         "default_fin_source_id": hospital.default_fin_source_id,
         "disabled_fin_source_ids": sorted(set(DisableIstochnikiFinansirovaniya.objects.filter(hospital=hospital, fin_source__hide=False).values_list("fin_source_id", flat=True))),
         "request_allow_cito": hospital.request_allow_cito,
@@ -2706,6 +2711,7 @@ def organization_data_update(request):
         "hide": hide,
         "time_zone": time_zone,
         "strict_data_ownership": strict_data_ownership,
+        "can_send_egisz": can_send_egisz,
         "default_fin_source_id": fin_source.pk if fin_source else None,
         "disabled_fin_source_ids": sorted(disabled_fin_source_ids),
         "request_allow_cito": request_allow_cito,
@@ -2747,6 +2753,7 @@ def organization_data_update(request):
     hospital.hide = hide
     hospital.time_zone = time_zone
     hospital.strict_data_ownership = strict_data_ownership
+    hospital.can_send_egisz = can_send_egisz
     hospital.default_fin_source = fin_source
     hospital.request_allow_cito = request_allow_cito
     hospital.request_allow_dynamic = request_allow_dynamic
