@@ -1111,7 +1111,12 @@
             class="row left-padding-10"
           >
             <div class="col-xs-12 left-padding right-padding">
-              <span>{{ stampFileLabel }}</span>
+              <a
+                v-if="stampFileHref"
+                :href="stampFileHref"
+                :download="stampFileLabel"
+              >{{ stampFileLabel }}</a>
+              <span v-else>{{ stampFileLabel }}</span>
               <button
                 class="btn btn-blue-nb sidebar-btn"
                 style="font-size: 12px; margin-left: 8px"
@@ -1339,6 +1344,15 @@ const stampFileLabel = computed(() => {
     return user.value.signature_stamp_pdf;
   }
   return '';
+});
+
+const stampFileHref = computed(() => {
+  const savedName = user.value.signature_stamp_pdf;
+  const pendingName = user.value.signature_stamp_file?.name;
+  if (!savedName || pendingName || user.value.signature_stamp_clear || openPk.value < 0) {
+    return '';
+  }
+  return `/api/user-stamp?pk=${openPk.value}`;
 });
 
 const modules = computed(() => store.getters.modules);

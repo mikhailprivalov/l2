@@ -49,7 +49,7 @@ from django.contrib.auth.models import Group, User
 from django.core.cache import cache
 from django.db import connections, transaction
 from django.db.models import Prefetch, Q, Exists, OuterRef
-from django.http import HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 
@@ -1660,6 +1660,28 @@ def user_view(request):
         }
 
     return JsonResponse({"user": data})
+
+
+@login_required
+@group_required("Создание и редактирование пользователей")
+def user_stamp_file(request):
+    try:
+        pk = int(request.GET.get("pk"))
+    except (TypeError, ValueError):
+        return HttpResponse("Файл не найден", status=404, content_type="text/plain; charset=utf-8")
+    doc = users.DoctorProfile.objects.filter(pk=pk).first()
+    path = doc.get_signature_stamp_pdf() if doc else None
+    if not path or not os.path.isfile(path):
+        return HttpResponse("Файл не найден", status=404, content_type="text/plain; charset=utf-8")
+    name = os.path.basename(path)
+    ext = os.path.splitext(name)[1].lower()
+    content_types = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".pdf": "application/pdf",
+    }
+    return FileResponse(open(path, "rb"), as_attachment=True, filename=name, content_type=content_types.get(ext, "application/octet-stream"))
 
 
 def _stamp_mm(value, label):

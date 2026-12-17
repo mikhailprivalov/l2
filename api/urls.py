@@ -16,6 +16,7 @@ urlpatterns = [
     path('load-users-by-group', views.load_docprofile_by_group),
     path('users', views.users_view),
     path('user', views.user_view),
+    path('user-stamp', views.user_stamp_file),
     path('user-save', views.user_save_view),
     path('user-location', views.user_location),
     path('user-get-reserve', views.user_get_reserve),
