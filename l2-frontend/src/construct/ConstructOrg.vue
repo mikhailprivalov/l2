@@ -24,6 +24,13 @@
         <div class="org-top-checks">
           <label class="org-top-check">
             <input
+              v-model="canSendEgisz"
+              type="checkbox"
+            >
+            Отправлять в ЕГИСЗ
+          </label>
+          <label class="org-top-check">
+            <input
               v-model="strictDataOwnership"
               type="checkbox"
             >
@@ -441,6 +448,7 @@ import { selectFile } from '@/utils';
       hospitals: [],
       org: {},
       strictDataOwnership: true,
+      canSendEgisz: false,
       hide: false,
       defaultFinSource: null,
       disabledFinSources: [],
@@ -482,6 +490,8 @@ export default class ConstructOrg extends Vue {
   org: any;
 
   strictDataOwnership: boolean;
+
+  canSendEgisz: boolean;
 
   hide: boolean;
 
@@ -559,6 +569,7 @@ export default class ConstructOrg extends Vue {
     const { ok, message } = await this.$api('organization-data-update', {
       ...this.org,
       strictDataOwnership: this.strictDataOwnership,
+      canSendEgisz: this.canSendEgisz,
       hide: this.hide,
       defaultFinSource: this.defaultFinSource,
       disabledFinSources: this.disabledFinSources || [],
@@ -602,6 +613,7 @@ export default class ConstructOrg extends Vue {
     const finSourceOptions = org.finSources || [];
     const defaultFinSource = org.defaultFinSource ?? null;
     this.strictDataOwnership = !!org.strictDataOwnership;
+    this.canSendEgisz = !!org.canSendEgisz;
     this.hide = !!org.hide;
     this.finSourceOptions = finSourceOptions;
     this.defaultFinSource = finSourceOptions.some((row) => row.id === defaultFinSource) ? defaultFinSource : null;
@@ -737,7 +749,9 @@ export default class ConstructOrg extends Vue {
 }
 
 .org-selector {
-  flex: 1 1 auto;
+  flex: 0 0 50%;
+  width: 50%;
+  max-width: 50%;
   margin-bottom: 0;
   min-width: 0;
 }

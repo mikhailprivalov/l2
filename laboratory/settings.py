@@ -449,6 +449,10 @@ TYPE_COMPANY_SET_DIRECTION_PDF = ""
 CPP_SEND_PROTOCOL_ID = -1
 CPP_TEMPLATE_XML_DIRECTORY = ""
 CDA_TEMPLATE_XML_DIRECTORY = ""
+# True: CDA из шаблона услуги не собирается, если у подтвердившего врача
+# или у больницы, в которой создано направление, не включён can_send_egisz.
+# Переопределение: CDA_CHECK_CAN_SEND_EGISZ = True в laboratory/local_settings.py
+CDA_CHECK_CAN_SEND_EGISZ = False
 IDGTL_KEY = ""
 ROUTE_LIST_ROW_HEIGHTS = 25
 OWN_SETUP_TO_SEND_FTP_EXECUTOR = False
@@ -712,6 +716,11 @@ REQUESTS_JOURNAL_MAX_PERIOD_DAYS = 40
 # False: принятие снимает тот врач, кто его поставил, на /ui/requests-fill.
 # Переопределение в laboratory/local_settings.py
 REQUEST_ACCEPT_DOCTOR_CANNOT_CANCEL = False
+
+# True: подтвердить протокол может только врач, который принял заявку на себя.
+# False: подтверждает любой врач с правом подтверждения.
+# Переопределение: CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR = True в laboratory/local_settings.py
+CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR = False
 
 # True: «Сброс подтверждения» доступен только врачу, который подтвердил документ,
 # и только в пределах lab_reset_confirm_time_min. Подтверждённая выписка это не отменяет.
