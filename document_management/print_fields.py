@@ -116,6 +116,21 @@ def signature_stamp_lines(owner, signed_at, thumbprint, valid_from, valid_to):
     return lines
 
 
+def gost_signature_stamp_lines(owner, thumbprint, valid_from, valid_to):
+    lines = ["ДОКУМЕНТ ПОДПИСАН ЭЛЕКТРОННОЙ ПОДПИСЬЮ"]
+    thumbprint = str(thumbprint or "").strip()
+    if thumbprint:
+        lines.append(f"Сертификат: {thumbprint}")
+    owner = str(owner or "").strip()
+    if owner:
+        lines.append(f"Владелец: {owner}")
+    valid_from = str(valid_from or "").strip()
+    valid_to = str(valid_to or "").strip()
+    if valid_from or valid_to:
+        lines.append(f"Действителен с {valid_from} по {valid_to}")
+    return lines
+
+
 def _year(row):
     year = getattr(row, "period_param_year", None)
     if year in (None, ""):

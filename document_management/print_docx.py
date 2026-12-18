@@ -19,18 +19,36 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from appconf.manager import SettingManager
 from document_management.models import DocumentManagerLog, Documents
-from document_management.print_fields import curator_names_for_print, curator_print_key, doctor_short_fio, field_print_key, monitoring_period_text, signature_stamp_lines
+from document_management.print_fields import (
+    curator_names_for_print,
+    curator_print_key,
+    doctor_short_fio,
+    field_print_key,
+    gost_signature_stamp_lines,
+    monitoring_period_text,
+    signature_stamp_lines,
+)
 from employees.models import EmployeePosition
 from laboratory.settings import COMMAND_DOCX_2_PDF, FONTS_FOLDER
+from utils.common import get_system_name
 from results.schema_docx.forms100 import transform_value
 from results.sql_func import get_paraclinic_result_by_iss
 
 MENTEE_FIELD_TYPE = 46
 MENTOR_FIELD_TYPE = 47
+KIND_APPROVE = "approve"
+KIND_SIGN = "sign"
+KIND_ASSERT = "assert"
+_SHEET_ROLE = {
+    KIND_APPROVE: "Кто согласовал",
+    KIND_SIGN: "Кто подписал",
+    KIND_ASSERT: "Кто утвердил",
+}
+_SHEET_ROLE_ORDER = {KIND_APPROVE: 0, KIND_SIGN: 1, KIND_ASSERT: 2}
 
 DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
@@ -281,6 +299,17 @@ def _certificate_stamp_parts(certificate):
     return (certificate.owner or "").strip(), thumbprint, valid_from, valid_to
 
 
+def _person_full_name(doctor):
+    if not doctor:
+        return ""
+    getter = getattr(doctor, "get_full_fio", None)
+    if callable(getter):
+        full_name = (getter() or "").strip()
+        if full_name:
+            return full_name
+    return doctor_short_fio(getattr(doctor, "family", ""), getattr(doctor, "name", ""), getattr(doctor, "patronymic", ""))
+
+
 def _stamp_lines(signed_at, certificate, doctor):
     owner, thumbprint, valid_from, valid_to = _certificate_stamp_parts(certificate)
     if not owner and doctor:
@@ -288,20 +317,89 @@ def _stamp_lines(signed_at, certificate, doctor):
     return signature_stamp_lines(owner, _format_sign_moment(signed_at), thumbprint, valid_from, valid_to)
 
 
-def _document_stamps(document):
+def _gost_stamp_lines(certificate, doctor):
+    owner, thumbprint, valid_from, valid_to = _certificate_stamp_parts(certificate)
+    if not owner:
+        owner = _person_full_name(doctor)
+    return gost_signature_stamp_lines(owner, thumbprint, valid_from, valid_to)
+
+
+def _append_assert_sign(sources, sign):
+    if not sign:
+        return
+    certificate = sign.sign_certificate if sign.sign_certificate_id else None
+    sources.append((KIND_ASSERT, sign.signed_at, certificate, sign.doctor))
+
+
+def _signature_sources(document):
     if not document:
         return []
-    from document_management.models import DocumentApprovalSign, DocumentEmployeeSign
+    from document_management.models import DocumentApprovalSign, DocumentEmployeeApprove, DocumentEmployeeSign
 
-    stamps = []
+    sources = []
+    seen_assert = set()
     if getattr(document, "approval_journal_copy", False) and document.parent_document_id:
-        sign = DocumentApprovalSign.objects.filter(document_id=document.parent_document_id).select_related("doctor", "sign_certificate").first()
-        if sign:
-            stamps.append(_stamp_lines(sign.signed_at, sign.sign_certificate if sign.sign_certificate_id else None, sign.doctor))
+        parent_sign = DocumentApprovalSign.objects.filter(document_id=document.parent_document_id).select_related("doctor", "sign_certificate").first()
+        if parent_sign:
+            seen_assert.add(parent_sign.pk)
+            _append_assert_sign(sources, parent_sign)
+    own_sign = DocumentApprovalSign.objects.filter(document_id=document.pk).select_related("doctor", "sign_certificate").first()
+    if own_sign and own_sign.pk not in seen_assert:
+        _append_assert_sign(sources, own_sign)
+    approves = (
+        DocumentEmployeeApprove.objects.filter(
+            document_id=document.pk,
+            time_approve__isnull=False,
+            is_cancel=False,
+            sign_certificate__isnull=False,
+        )
+        .select_related("employee", "sign_certificate")
+        .order_by("time_approve", "pk")
+    )
+    for row in approves:
+        sources.append((KIND_APPROVE, row.time_approve, row.sign_certificate, row.employee))
     rows = DocumentEmployeeSign.objects.filter(document_id=document.pk, signed_at__isnull=False).select_related("employee", "sign_certificate").order_by("signed_at", "pk")
     for row in rows:
-        stamps.append(_stamp_lines(row.signed_at, row.sign_certificate if row.sign_certificate_id else None, row.employee))
-    return [lines for lines in stamps if lines]
+        certificate = row.sign_certificate if row.sign_certificate_id else None
+        sources.append((KIND_SIGN, row.signed_at, certificate, row.employee))
+    return sources
+
+
+def _document_stamps(document):
+    stamps = []
+    for _kind, signed_at, certificate, doctor in _signature_sources(document):
+        lines = _stamp_lines(signed_at, certificate, doctor)
+        if lines:
+            stamps.append(lines)
+    return stamps
+
+
+def _card_fio(certificate, doctor):
+    owner, _thumbprint, _valid_from, _valid_to = _certificate_stamp_parts(certificate)
+    if owner:
+        return owner
+    return _person_full_name(doctor)
+
+
+def _signature_cards(document):
+    cards = []
+    for index, (kind, signed_at, certificate, doctor) in enumerate(_signature_sources(document)):
+        lines = _gost_stamp_lines(certificate, doctor)
+        if not lines:
+            continue
+        cards.append(
+            {
+                "kind": kind,
+                "order": _SHEET_ROLE_ORDER.get(kind, 9),
+                "index": index,
+                "role": _SHEET_ROLE.get(kind, "Кто подписал"),
+                "fio": _card_fio(certificate, doctor),
+                "signed_at": _format_sign_moment(signed_at),
+                "lines": lines,
+            }
+        )
+    cards.sort(key=lambda card: (card["order"], card["index"]))
+    return cards
 
 
 def _set_run_font(run, bold):
@@ -474,6 +572,201 @@ def _ensure_print_fonts():
             pdfmetrics.registerFont(TTFont(name, os.path.join(FONTS_FOLDER, filename)))
 
 
+def _is_pdf_attachment(row):
+    extension = (getattr(row, "extension", "") or "").lower().lstrip(".")
+    original_name = getattr(row, "original_name", "") or ""
+    stored_name = ""
+    stored = getattr(row, "file", None)
+    if stored is not None:
+        stored_name = os.path.basename(getattr(stored, "name", "") or "")
+    name = (original_name or stored_name).lower()
+    return extension == "pdf" or name.endswith(".pdf")
+
+
+def _attached_pdf_parts(document):
+    iss = _document_iss(document)
+    if not iss:
+        return []
+    from directions.models import ParaclinicResultFile
+
+    rows = (
+        ParaclinicResultFile.objects.filter(result__issledovaniye_id=iss.pk)
+        .select_related("result", "result__field", "result__field__group")
+        .order_by("result__field__group__order", "result__field__order", "result_id", "created_at", "pk")
+    )
+    parts = []
+    for row in rows:
+        if not _is_pdf_attachment(row):
+            continue
+        stored = row.file
+        if not stored:
+            continue
+        try:
+            path = stored.path
+        except (ValueError, OSError):
+            continue
+        if not path or not os.path.exists(path):
+            continue
+        with open(path, "rb") as handle:
+            payload = handle.read()
+        if payload.startswith(b"%PDF"):
+            parts.append(payload)
+    return parts
+
+
+def _merge_pdf_parts(parts):
+    from pdfrw import PdfReader, PdfWriter
+
+    writer = PdfWriter()
+    output = BytesIO()
+    for part in parts:
+        writer.addpages(PdfReader(BytesIO(part)).pages)
+    writer.write(output)
+    return output.getvalue()
+
+
+def _document_hospital_title(document):
+    from hospitals.models import Hospitals
+
+    doctor = document.who_create if document and document.who_create_id else None
+    hospital = doctor.hospital if doctor and getattr(doctor, "hospital_id", None) else None
+    if not hospital:
+        hospital = Hospitals.get_default_hospital()
+    if not hospital:
+        return ""
+    return (hospital.safe_full_title or "").strip()
+
+
+def _sheet_document_title(document):
+    topic = (document.topic_value() or "").strip() if document else ""
+    if topic:
+        return topic
+    return _document_title(document)
+
+
+def _sheet_document_number(document):
+    if not document:
+        return ""
+    number = (document.number_registration or "").strip()
+    if number:
+        return number
+    return str(document.pk)
+
+
+def _sheet_creator_line(document):
+    doctor = document.who_create if document and document.who_create_id else None
+    name = _person_full_name(doctor)
+    created = _format_sign_moment(document.create_at) if document else ""
+    created_date = created.split(" ")[0] if created else ""
+    return ", ".join(part for part in (name, created_date) if part)
+
+
+def _signature_sheet_header(document):
+    return [
+        ("Информационная система", get_system_name()),
+        ("Больница", _document_hospital_title(document)),
+        ("Документ", _sheet_document_title(document)),
+        ("Номер", _sheet_document_number(document)),
+        ("Создатель", _sheet_creator_line(document)),
+    ]
+
+
+def _stamp_box(lines, width):
+    body_style = ParagraphStyle("gostStampBody", fontName="FreeSans", fontSize=7, leading=9, alignment=TA_LEFT)
+    text = f'<font face="FreeSansBold">{_pdf_text(lines[0])}</font>'
+    if len(lines) > 1:
+        text += "<br/>" + "<br/>".join(_pdf_text(line) for line in lines[1:])
+    table = Table([[Paragraph(text, body_style)]], colWidths=[width])
+    table.setStyle(
+        TableStyle(
+            [
+                ("BOX", (0, 0), (-1, -1), 0.6, colors.black),
+                ("LEFTPADDING", (0, 0), (-1, -1), 1.6 * mm),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 1.6 * mm),
+                ("TOPPADDING", (0, 0), (-1, -1), 1.4 * mm),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1.4 * mm),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    return table
+
+
+def _signature_card(card, width):
+    role_style = ParagraphStyle("gostRole", fontName="FreeSansBold", fontSize=9, leading=12, alignment=TA_LEFT)
+    person_style = ParagraphStyle("gostPerson", fontName="FreeSans", fontSize=8, leading=11, alignment=TA_LEFT)
+    rows = [
+        [Paragraph(_pdf_text(card.get("role") or ""), role_style)],
+        [Paragraph(_pdf_text(card.get("fio") or ""), person_style)],
+        [Paragraph(_pdf_text(card.get("signed_at") or ""), person_style)],
+        [_stamp_box(card.get("lines") or ["ДОКУМЕНТ ПОДПИСАН ЭЛЕКТРОННОЙ ПОДПИСЬЮ"], width)],
+    ]
+    table = Table(rows, colWidths=[width])
+    table.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 0.4 * mm),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 0.6 * mm),
+                ("TOPPADDING", (0, 0), (0, 0), 0),
+                ("BOTTOMPADDING", (0, -1), (-1, -1), 0),
+            ]
+        )
+    )
+    return table
+
+
+def _render_signature_sheet(header_rows, cards):
+    if not cards:
+        return None
+    _ensure_print_fonts()
+    buffer = BytesIO()
+    pdf = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=12 * mm)
+    label_style = ParagraphStyle("gostSheetLabel", fontName="FreeSans", fontSize=10, leading=13, alignment=TA_LEFT, spaceAfter=1)
+    story = []
+    for label, value in header_rows:
+        text = f'<font face="FreeSansBold">{_pdf_text(label)}:</font> {_pdf_text(value)}'
+        story.append(Paragraph(text, label_style))
+    story.append(Spacer(1, 6 * mm))
+    column_width = 90 * mm
+    gap = 6 * mm
+    blank = Paragraph("", label_style)
+    for index in range(0, len(cards), 2):
+        left = _signature_card(cards[index], column_width)
+        right = _signature_card(cards[index + 1], column_width) if index + 1 < len(cards) else blank
+        row = Table([[left, "", right]], colWidths=[column_width, gap, column_width])
+        row.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5 * mm),
+                ]
+            )
+        )
+        story.append(row)
+    pdf.build(story)
+    return buffer.getvalue()
+
+
+def _render_gost_stamp_page(document):
+    return _render_signature_sheet(_signature_sheet_header(document), _signature_cards(document))
+
+
+def _pdf_bytes_without_template(document):
+    parts = _attached_pdf_parts(document)
+    if not parts:
+        return _render_default_pdf_bytes(document)
+    stamp_page = _render_gost_stamp_page(document)
+    if stamp_page:
+        parts.append(stamp_page)
+    return _merge_pdf_parts(parts)
+
+
 def _render_default_pdf_bytes(document):
     _ensure_print_fonts()
     buffer = BytesIO()
@@ -544,7 +837,7 @@ def render_document_print(document_id, output_format, doctor):
             return _error("Не удалось сделать PDF")
         return _file_response(pdf_bytes, _file_name(document, "pdf"), "application/pdf", False)
     try:
-        pdf_bytes = _render_default_pdf_bytes(document)
+        pdf_bytes = _pdf_bytes_without_template(document)
     except Exception as exc:
         DocumentManagerLog.write(DocumentManagerLog.PRINT_ERROR, doctor, {"error": str(exc), "message": "Печать ДОУ pdf"}, document_id=document.pk)
         return _error("Не удалось сделать PDF")
@@ -564,6 +857,6 @@ def render_document_pdf_bytes(document):
         except Exception:
             return None, "Не удалось сделать PDF"
     try:
-        return _render_default_pdf_bytes(document), None
+        return _pdf_bytes_without_template(document), None
     except Exception:
         return None, "Не удалось сделать PDF"
