@@ -10,6 +10,7 @@ from document_management.print_fields import (
     field_print_key,
     merge_curator_names,
     monitoring_period_text,
+    gost_signature_stamp_lines,
     signature_stamp_lines,
 )
 
@@ -81,6 +82,18 @@ class PrintFieldsTest(unittest.TestCase):
         self.assertIn("01.12.2026 15:40", lines)
         self.assertIn("Сертификат: AABB", lines)
         self.assertIn("Действителен с 01.01.2026 по 01.01.2027", lines)
+
+    def test_gost_stamp_names_the_certificate_owner(self):
+        lines = gost_signature_stamp_lines("Дугина Надежда Юрьевна", "AABB", "01.01.2026", "01.01.2027")
+        self.assertEqual(
+            lines,
+            [
+                "ДОКУМЕНТ ПОДПИСАН ЭЛЕКТРОННОЙ ПОДПИСЬЮ",
+                "Сертификат: AABB",
+                "Владелец: Дугина Надежда Юрьевна",
+                "Действителен с 01.01.2026 по 01.01.2027",
+            ],
+        )
 
     def test_unapproved_name_is_left_out(self):
         self.assertEqual(curator_context({"куратор_1_1": ""}), {})
