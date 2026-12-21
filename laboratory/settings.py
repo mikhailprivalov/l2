@@ -730,6 +730,10 @@ CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR = False
 # False: прежние правила (окно времени, группы, суперадмин).
 # Переопределение в laboratory/local_settings.py
 RESET_CONFIRM_ONLY_BY_AUTHOR = False
+# True: запрещено сбрасывать подтверждение протокола, если CDA-документ уже подписан.
+# False: сброс разрешён по обычным правилам, даже если CDA подписан.
+# Переопределение в laboratory/local_settings.py
+FORBID_RESET_CONFIRM_IF_CDA_SIGNED = True
 REQUEST_ACCEPT_CANCEL_GROUP = "Отмена принятия заявки"
 # Минуты, в течение которых врач, принявший заявку, может сам снять принятие на /ui/requests-fill.
 # 0 — без ограничения по времени. Переопределение в laboratory/local_settings.py
