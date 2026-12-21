@@ -634,14 +634,16 @@ class Individual(models.Model):
                 enp_date_begin = enp_date_begin_str.split(' ')[0]
             birthday = datetime.strptime(bdate, "%d.%m.%Y" if '.' in bdate else "%Y-%m-%d").date()
             address = data.get('address', '').title().replace('Ул.', 'ул.').replace('Д.', 'д.').replace('Кв.', 'кв.').strip()
-            document_type = data.get('document_type', '').strip()
-            document_seria = data.get('document_seria', '').strip()
-            document_number = data.get('document_number', '').strip()
+            document_type = str(data.get('document_type') or '').strip()
+            document_seria = str(data.get('document_seria') or '').strip()
+            document_number = str(data.get('document_number') or '').strip()
             birth_cert_number, birth_cert_seria, passport_number, passport_seria = None, None, None, None
-            if birth_cert_type and document_type == birth_cert_type.tfoms_type:
+            birth_cert_tfoms_type = (birth_cert_type.tfoms_type or '').strip() if birth_cert_type else ''
+            passport_tfoms_type = (passport_type.tfoms_type or '').strip() if passport_type else ''
+            if birth_cert_type and document_type and document_type in ('3', birth_cert_tfoms_type):
                 birth_cert_number = document_number
                 birth_cert_seria = document_seria
-            elif passport_type and document_type == passport_type.tfoms_type:
+            elif passport_type and document_type and document_type in ('14', passport_tfoms_type):
                 passport_number = document_number
                 passport_seria = document_seria
             if not document_type:
