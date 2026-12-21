@@ -5035,13 +5035,7 @@ def process_to_sign_direction(direction, pk, user, iss_obj, cda_notice=None):
                     file = None
             if file:
                 d.file.save(filename, file)
-        elif (
-            d.file_type == DirectionDocument.CDA
-            and "generatorName" in cda_eds_data
-            and SettingManager.l2('cdator')
-            and iss_obj
-            and iss_obj.research.cda_template_file
-        ):
+        elif d.file_type == DirectionDocument.CDA and "generatorName" in cda_eds_data and SettingManager.l2('cdator') and iss_obj and iss_obj.research.cda_template_file:
             snils_error = cda_template_snils_error(direction, iss_obj, cda_eds_data)
             if snils_error and cda_notice is not None and snils_error not in cda_notice:
                 cda_notice.append(snils_error)
