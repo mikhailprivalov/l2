@@ -987,6 +987,8 @@ def sync_ecp(request):
 
 
 def sync_tfoms(request):
+    if not SettingManager.l2('tfoms'):
+        return JsonResponse({"ok": True, "is_new": False, "updated": []})
     request_data = json.loads(request.body)
     card = Card.objects.get(pk=request_data["card_pk"])
     is_new, updated = card.individual.sync_with_tfoms()
