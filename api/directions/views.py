@@ -4892,10 +4892,28 @@ def _snils_digits(value):
     return ''.join(ch for ch in str(value or '') if ch.isdigit())
 
 
+def _is_empty_nsi_id(value):
+    if value is None:
+        return True
+    return str(value).strip() in ('', '-1', 'None', 'none')
+
+
 def cda_template_snils_error(direction, iss_obj, cda_eds_data):
-    """Не формировать CDA из шаблона услуги, если нет СНИЛС или, при включённой настройке, права отправки в ЕГИСЗ."""
+    """Не формировать CDA из шаблона услуги, если нет ФСИДИ, СНИЛС или, при включённой настройке, права отправки в ЕГИСЗ."""
     missing = []
-    patient_snils = ((cda_eds_data or {}).get('data') or {}).get('patient', {}).get('snils')
+    cda_data = (cda_eds_data or {}).get('data') or {}
+    document_data = cda_data.get('document') or {}
+
+    research = iss_obj.research if iss_obj else None
+    podrazdeleniye = research.podrazdeleniye if research else None
+    if podrazdeleniye and podrazdeleniye.can_has_pacs:
+        nsi_id = document_data.get('nsi_id')
+        if nsi_id is None:
+            nsi_id = research.nsi_id
+        if _is_empty_nsi_id(nsi_id):
+            missing.append('Отсутсвует ФСИДИ_id')
+
+    patient_snils = (cda_data.get('patient') or {}).get('snils')
     if not _snils_digits(patient_snils):
         missing.append('в карте пациента нет СНИЛС')
 
@@ -4929,6 +4947,10 @@ def cda_template_snils_error(direction, iss_obj, cda_eds_data):
 
     if not missing:
         return None
+    if missing[0] == 'Отсутсвует ФСИДИ_id':
+        if len(missing) == 1:
+            return missing[0]
+        return missing[0] + '; CDA не сформирован: ' + '; '.join(missing[1:])
     return 'CDA не сформирован: ' + '; '.join(missing)
 
 
@@ -5013,6 +5035,10 @@ def process_to_sign_direction(direction, pk, user, iss_obj, cda_notice=None):
                     file = None
             if file:
                 d.file.save(filename, file)
+        elif d.file_type == DirectionDocument.CDA and "generatorName" in cda_eds_data and SettingManager.l2('cdator') and iss_obj and iss_obj.research.cda_template_file:
+            snils_error = cda_template_snils_error(direction, iss_obj, cda_eds_data)
+            if snils_error and cda_notice is not None and snils_error not in cda_notice:
+                cda_notice.append(snils_error)
 
         file_content = None
 
