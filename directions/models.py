@@ -47,6 +47,7 @@ from laboratory.settings import (
     MEDIA_ROOT,
     PARACLINIC_FILE_STORAGE,
     RESET_CONFIRM_ONLY_BY_AUTHOR,
+    FORBID_RESET_CONFIRM_IF_CDA_SIGNED,
 )
 from laboratory.celery import app as celeryapp
 from odii.integration import add_task_request, add_task_result
@@ -2983,7 +2984,23 @@ class Issledovaniya(models.Model):
         limit_seconds = SettingManager.get("lab_reset_confirm_time_min") * 60
         return now - confirmed_at < limit_seconds
 
+    def _cda_document_is_signed(self):
+        direction = self.napravleniye
+        if not direction:
+            return False
+        last_confirmed_at = direction.last_time_confirm()
+        cda_qs = DirectionDocument.objects.filter(
+            direction=direction,
+            file_type=DirectionDocument.CDA,
+            is_archive=False,
+        )
+        if last_confirmed_at:
+            cda_qs = cda_qs.filter(last_confirmed_at=last_confirmed_at)
+        return DocumentSign.objects.filter(document__in=cda_qs).exists()
+
     def reset_confirm_denied_message(self, user: User):
+        if FORBID_RESET_CONFIRM_IF_CDA_SIGNED and self._cda_document_is_signed():
+            return "Сброс подтверждения запрещён: CDA-документ подписан"
         if not RESET_CONFIRM_ONLY_BY_AUTHOR:
             return None
         direction = self.napravleniye
@@ -2999,6 +3016,8 @@ class Issledovaniya(models.Model):
         from api.stationar.stationar_func import forbidden_edit_dir
 
         if not self.time_confirmation:
+            return False
+        if FORBID_RESET_CONFIRM_IF_CDA_SIGNED and self._cda_document_is_signed():
             return False
         if RESET_CONFIRM_ONLY_BY_AUTHOR:
             direction = self.napravleniye
