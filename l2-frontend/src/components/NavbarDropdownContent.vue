@@ -1,7 +1,7 @@
 <template>
   <div class="dropdown-menu dropdown-menu-large">
     <div class="dash-buttons text-center">
-      <template v-for="(b, i) in menu.buttons">
+      <template v-for="(b, i) in buttons">
         <div
           v-if="b.hr"
           :key="i"
@@ -32,10 +32,11 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance } from 'vue';
 
+import { withAreaButtons } from '@/pages/RequestAreas/navigation';
 import { useStore } from '@/store';
 
 const store = useStore();
-const menu = computed(() => store.getters.menu);
+const buttons = computed(() => withAreaButtons(store.getters.menu?.buttons || []));
 const version = computed(() => store.getters.version);
 // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
 const instance = getCurrentInstance()!.proxy;

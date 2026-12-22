@@ -695,6 +695,7 @@ import Vue from 'vue';
 import Component from 'vue-class-component';
 import { mapGetters } from 'vuex';
 
+import { withAreaButtons } from '@/pages/RequestAreas/navigation';
 import Modal from '@/ui-cards/Modal.vue';
 import { Button, Menu } from '@/types/menu';
 import { validateEmail } from '@/utils';
@@ -852,7 +853,7 @@ function validateUniqueTypeMedicalForm(
         return [];
       }
 
-      return this.menu.buttons.filter(b => !b.not_show_home && !b.hr);
+      return withAreaButtons(this.menu.buttons).filter((b): b is Button => 'url' in b && !b.not_show_home);
     },
     fio_dep() {
       return [this.user_data?.fio, this.user_data?.department.title].filter(Boolean).join(', ');
