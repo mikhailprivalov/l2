@@ -1,6 +1,7 @@
 from django.urls import path, include
 
 from . import views
+import statistic.views as statistic_views
 
 urlpatterns = [
     path('send', views.send),
@@ -140,6 +141,7 @@ urlpatterns = [
     path('update-factor', views.update_factor),
     path('add-factor', views.add_factor),
     path('get-research-sets', views.get_research_sets),
+    path('statistic/bak-researches', statistic_views.bak_researches),
     path('get-types-report', views.get_types_report),
     path('get-types-magazine', views.get_types_magazine),
     path('get-type-departments', views.get_type_departments),

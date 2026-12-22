@@ -115,17 +115,6 @@
           </label>
           <label
             class="filter-check side-check side-check-hidden"
-            @click.prevent="toggleTests"
-          >
-            <input
-              type="checkbox"
-              :checked="showTests"
-              tabindex="-1"
-            >
-            <span>Тесты</span>
-          </label>
-          <label
-            class="filter-check side-check side-check-hidden"
             @click.prevent="toggleTopics"
           >
             <input
@@ -200,23 +189,7 @@
         class="doc-list"
         @scroll="onDocumentsScroll"
       >
-        <template v-if="showTests">
-          <div
-            v-for="test in visibleTests"
-            :key="`test-${test.id}`"
-            class="doc-row"
-          >
-            <button
-              class="doc-btn"
-              :class="{ 'active-button': selectedTest === test.id }"
-              type="button"
-              @click="selectTest(test.id)"
-            >
-              <span class="doc-title">{{ test.shortTitle || test.title }}</span>
-            </button>
-          </div>
-        </template>
-        <template v-else-if="showTopics">
+        <template v-if="showTopics">
           <div
             v-for="block in visibleBlocks"
             :key="`block-${block.id}`"
@@ -400,13 +373,8 @@
         </button>
       </div>
       <div class="viewer">
-        <DocumentTestPanel
-          v-if="showTests && !showCreatedForm"
-          :test-id="selectedTest"
-          answerable
-        />
         <DocumentBlockPanel
-          v-else-if="showTopics && !showCreatedForm"
+          v-if="showTopics && !showCreatedForm"
           :block-id="selectedBlock"
         />
         <div
@@ -689,7 +657,6 @@ import DateRange from '@/ui-cards/DateRange.vue';
 import DocumentViewer from '@/pages/DocumentManagement/DocumentViewer.vue';
 import MonitoringPeriodModal from '@/pages/DocumentManagement/MonitoringPeriodModal.vue';
 import DocumentBlockPanel from '@/pages/DocumentManagement/DocumentBlockPanel.vue';
-import DocumentTestPanel from '@/pages/DocumentManagement/DocumentTestPanel.vue';
 import AddresseeField from '@/forms/Fields/AddresseeField.vue';
 import TwoSidedLayout from '@/layouts/TwoSidedLayout.vue';
 import ResearchesPicker from '@/ui-cards/ResearchesPicker.vue';
@@ -734,28 +701,27 @@ const MIN_LEFT_WIDTH_PX = 448;
 const LIST_ROLE_FILTERS = ['created', 'doing', 'wrote', 'onControl', 'toReview', 'recent', 'toBeAgreed', 'onSignature'];
 
 const readStoredListFilter = (): {
-  role: string | null; hidden: boolean; myCases: boolean; topics: boolean; tests: boolean; participant: boolean;
+  role: string | null; hidden: boolean; myCases: boolean; topics: boolean; participant: boolean;
 } => {
   try {
     const raw = localStorage.getItem(LIST_FILTER_STORAGE_KEY);
     if (!raw) {
       return {
-        role: 'recent', hidden: false, myCases: false, topics: false, tests: false, participant: false,
+        role: 'recent', hidden: false, myCases: false, topics: false, participant: false,
       };
     }
     const data = JSON.parse(raw);
     const role = LIST_ROLE_FILTERS.includes(data?.role) ? data.role : null;
     const topics = Boolean(data?.topics) && !role;
-    const tests = Boolean(data?.tests) && !role && !topics;
-    const hidden = Boolean(data?.hidden) && !role && !topics && !tests;
-    const myCases = Boolean(data?.myCases) && !hidden && !role && !topics && !tests;
-    const participant = Boolean(data?.participant) && !role && !topics && !tests && !hidden && !myCases;
+    const hidden = Boolean(data?.hidden) && !role && !topics;
+    const myCases = Boolean(data?.myCases) && !hidden && !role && !topics;
+    const participant = Boolean(data?.participant) && !role && !topics && !hidden && !myCases;
     return {
-      role, hidden, myCases, topics, tests, participant,
+      role, hidden, myCases, topics, participant,
     };
   } catch {
     return {
-      role: 'recent', hidden: false, myCases: false, topics: false, tests: false, participant: false,
+      role: 'recent', hidden: false, myCases: false, topics: false, participant: false,
     };
   }
 };
@@ -771,7 +737,7 @@ const openedWithResetFilters = () => {
 const savedListFilter = readStoredListFilter();
 const storedListFilter = openedWithResetFilters()
   ? {
-    role: null, hidden: false, myCases: savedListFilter.myCases, topics: false, tests: false, participant: false,
+    role: null, hidden: false, myCases: savedListFilter.myCases, topics: false, participant: false,
   }
   : savedListFilter;
 
@@ -796,7 +762,6 @@ const roleFilter = ref<string | null>(storedListFilter.role);
 const showHidden = ref(storedListFilter.hidden);
 const showMyCases = ref(storedListFilter.myCases);
 const showTopics = ref(storedListFilter.topics);
-const showTests = ref(storedListFilter.tests);
 const showParticipant = ref(storedListFilter.participant);
 const participantPlans = ref(true);
 const participantDocuments = ref(true);
@@ -837,7 +802,6 @@ type ListRow = {
 const documents = ref<ListRow[]>([]);
 const listQuery = ref('');
 const blocks = ref<{ id: number; title: string; creator: string; createdAt: string }[]>([]);
-const tests = ref<{ id: number; title: string; shortTitle?: string }[]>([]);
 const selectedDocument = ref<number | null>(null);
 const selectedControlKey = ref<string | null>(null);
 const controlKey = (row: ListRow) => `${row.id}-${row.planId || 0}`;
@@ -932,7 +896,6 @@ const selectedCase = ref<number | null>(null);
 const caseSearch = ref(false);
 const showCreatedForm = ref(false);
 const selectedBlock = ref<number | null>(null);
-const selectedTest = ref<number | null>(null);
 const blockModalOpen = ref(false);
 const blockTitleDraft = ref('');
 const openedFromCaseFavorite = ref(false);
@@ -1005,7 +968,7 @@ const userGroups = computed(() => store.getters.user_groups || []);
 const canViewHidden = computed(() => userGroups.value.includes('Admin') || userGroups.value.includes('Скрытие документа'));
 const canCreateBlocks = computed(() => userGroups.value.includes('Admin') || userGroups.value.includes('Создание блоков'));
 const listFilterActive = computed(() => Boolean(
-  roleFilter.value || showHidden.value || showMyCases.value || showTopics.value || showTests.value || showParticipant.value,
+  roleFilter.value || showHidden.value || showMyCases.value || showTopics.value || showParticipant.value,
 ));
 if (!canViewHidden.value) {
   showHidden.value = false;
@@ -1016,7 +979,6 @@ const toggleRole = (id: string) => {
   const next = roleFilter.value === id ? null : id;
   showMyCases.value = false;
   showTopics.value = false;
-  showTests.value = false;
   showParticipant.value = false;
   if (next) {
     showHidden.value = false;
@@ -1094,29 +1056,6 @@ const loadDocuments = async (keepSelection = false) => {
     || roleFilter.value === 'toBeAgreed'
     || roleFilter.value === 'onSignature'
     || roleFilter.value === 'onControl';
-  if (showTests.value) {
-    selectedDocument.value = null;
-    selectedBlock.value = null;
-    blocks.value = [];
-    await loadPendingCount();
-    await store.dispatch(actions.INC_LOADING);
-    try {
-      const { result } = await api('document-manager/tests/list');
-      if (loadId !== documentsLoadId) {
-        return;
-      }
-      tests.value = result || [];
-      const stillThere = tests.value.some(row => row.id === selectedTest.value);
-      if (selectedTest.value && !stillThere) {
-        selectedTest.value = null;
-      }
-    } finally {
-      await store.dispatch(actions.DEC_LOADING);
-    }
-    return;
-  }
-  tests.value = [];
-  selectedTest.value = null;
   if (showTopics.value) {
     selectedDocument.value = null;
     await loadPendingCount();
@@ -1238,7 +1177,6 @@ const toggleHidden = () => {
   if (next) {
     showMyCases.value = false;
     showTopics.value = false;
-    showTests.value = false;
     showParticipant.value = false;
   }
   if (next && roleFilter.value) {
@@ -1256,7 +1194,6 @@ const toggleMyCases = () => {
   if (next) {
     showHidden.value = false;
     showTopics.value = false;
-    showTests.value = false;
     showParticipant.value = false;
     if (roleFilter.value) {
       roleFilter.value = null;
@@ -1288,7 +1225,6 @@ const toggleParticipant = () => {
     showHidden.value = false;
     showMyCases.value = false;
     showTopics.value = false;
-    showTests.value = false;
     if (roleFilter.value) {
       roleFilter.value = null;
       return;
@@ -1306,26 +1242,6 @@ const toggleTopics = () => {
   if (next) {
     showHidden.value = false;
     showMyCases.value = false;
-    showTests.value = false;
-    showParticipant.value = false;
-    if (roleFilter.value) {
-      roleFilter.value = null;
-      return;
-    }
-  }
-  loadDocuments();
-};
-
-const toggleTests = () => {
-  listQuery.value = '';
-  const next = !showTests.value;
-  showTests.value = next;
-  selectedDocument.value = null;
-  openedFromCaseFavorite.value = false;
-  if (next) {
-    showHidden.value = false;
-    showMyCases.value = false;
-    showTopics.value = false;
     showParticipant.value = false;
     if (roleFilter.value) {
       roleFilter.value = null;
@@ -1379,9 +1295,7 @@ const searchDocuments = async () => {
         const rows = result.result || [];
         const searchingCases = byCase.value;
         showTopics.value = false;
-        showTests.value = false;
         selectedBlock.value = null;
-        selectedTest.value = null;
         documents.value = rows;
         recentPage.value = 1;
         recentHasMore.value = false;
@@ -1718,20 +1632,6 @@ const selectBlock = (id: number) => {
   selectedBlock.value = id;
 };
 
-const visibleTests = computed(() => {
-  const filterText = folded(listQuery.value.trim());
-  if (!filterText) {
-    return tests.value;
-  }
-  return tests.value.filter(row => folded(row.shortTitle || row.title).includes(filterText)
-    || folded(row.title).includes(filterText));
-});
-
-const selectTest = (id: number) => {
-  showCreatedForm.value = false;
-  selectedTest.value = id;
-};
-
 const openBlockModal = () => {
   blockTitleDraft.value = '';
   blockModalOpen.value = true;
@@ -1764,11 +1664,9 @@ const openFavorite = (payload: number | { id?: number; cases?: boolean }) => {
   openedFromCaseFavorite.value = typeof payload === 'object' && Boolean(payload?.cases);
   if (id) {
     showCreatedForm.value = false;
-    const topicsWereOn = showTopics.value || showTests.value;
+    const topicsWereOn = showTopics.value;
     showTopics.value = false;
-    showTests.value = false;
     selectedBlock.value = null;
-    selectedTest.value = null;
     caseSearch.value = false;
     selectedCase.value = null;
     selectedDocument.value = id;
@@ -1785,9 +1683,7 @@ const openDocumentFromQuery = () => {
     openedFromCaseFavorite.value = false;
     openedFromDocumentLink.value = true;
     showTopics.value = false;
-    showTests.value = false;
     selectedBlock.value = null;
-    selectedTest.value = null;
     caseSearch.value = false;
     selectedCase.value = null;
     selectedDocument.value = id;
@@ -1860,14 +1756,13 @@ watch(dateRange, () => {
   }
 }, { deep: true });
 
-watch([roleFilter, showHidden, showMyCases, showTopics, showTests, showParticipant], () => {
+watch([roleFilter, showHidden, showMyCases, showTopics, showParticipant], () => {
   try {
     localStorage.setItem(LIST_FILTER_STORAGE_KEY, JSON.stringify({
       role: roleFilter.value,
       hidden: showHidden.value,
       myCases: showMyCases.value,
       topics: showTopics.value,
-      tests: showTests.value,
       participant: showParticipant.value,
     }));
   } catch {
