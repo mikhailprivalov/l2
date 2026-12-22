@@ -172,7 +172,12 @@ def statistic_xls(request):
     if hasattr(request.user, 'unlimited_access'):
         unlimited_access = True
 
-    if date_start and date_end and tp not in ["lab_sum", "covid_sum", "lab_details", "statistics-consolidate", "statistics-epid-numbers", "user-login", "bak-services"] and not unlimited_access:
+    if (
+        date_start
+        and date_end
+        and tp not in ["lab_sum", "covid_sum", "lab_details", "statistics-consolidate", "statistics-epid-numbers", "user-login", "bak-services"]
+        and not unlimited_access
+    ):
         for i in UNLIMIT_PERIOD_STATISTIC_GROUP:
             if i not in [str(x) for x in request.user.groups.all()]:
                 pk_research = request_data.get("research")
