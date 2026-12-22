@@ -731,6 +731,7 @@ CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR = False
 # Переопределение в laboratory/local_settings.py
 RESET_CONFIRM_ONLY_BY_AUTHOR = False
 # True: запрещено сбрасывать подтверждение протокола, если CDA-документ уже подписан.
+# Учитывается только CDA с сохранённым XML-файлом. Пустая карточка без файла сброс не запрещает.
 # False: сброс разрешён по обычным правилам, даже если CDA подписан.
 # Переопределение в laboratory/local_settings.py
 FORBID_RESET_CONFIRM_IF_CDA_SIGNED = True

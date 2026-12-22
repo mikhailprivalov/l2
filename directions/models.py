@@ -2996,7 +2996,10 @@ class Issledovaniya(models.Model):
         )
         if last_confirmed_at:
             cda_qs = cda_qs.filter(last_confirmed_at=last_confirmed_at)
-        return DocumentSign.objects.filter(document__in=cda_qs).exists()
+        # Пустая карточка CDA без XML не считается документом: подпись на ней
+        # не должна запрещать сброс подтверждения.
+        signed_cda_ids = DocumentSign.objects.filter(document__in=cda_qs).values_list("document_id", flat=True)
+        return any(bool(doc.file) for doc in DirectionDocument.objects.filter(pk__in=signed_cda_ids))
 
     def reset_confirm_denied_message(self, user: User):
         if FORBID_RESET_CONFIRM_IF_CDA_SIGNED and self._cda_document_is_signed():
