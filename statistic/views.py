@@ -59,6 +59,7 @@ from .report import (
     hospital_discharge_epicrisis,
     epid_numbers,
     user_login,
+    bak_services,
 )
 from .sql_func import (
     attached_female_on_month,
@@ -171,7 +172,12 @@ def statistic_xls(request):
     if hasattr(request.user, 'unlimited_access'):
         unlimited_access = True
 
-    if date_start and date_end and tp not in ["lab_sum", "covid_sum", "lab_details", "statistics-consolidate", "statistics-epid-numbers", "user-login"] and not unlimited_access:
+    if (
+        date_start
+        and date_end
+        and tp not in ["lab_sum", "covid_sum", "lab_details", "statistics-consolidate", "statistics-epid-numbers", "user-login", "bak-services"]
+        and not unlimited_access
+    ):
         for i in UNLIMIT_PERIOD_STATISTIC_GROUP:
             if i not in [str(x) for x in request.user.groups.all()]:
                 pk_research = request_data.get("research")
@@ -748,6 +754,8 @@ def statistic_xls(request):
         return cert_notwork.cert_notwork(request_data, response, tr, COVID_QUESTION_ID)
     elif tp == "user-login":
         return user_login.user_login_xls(request_data, response, tr)
+    elif tp == "bak-services":
+        return bak_services.bak_services_xls(request_data, response, tr)
 
     elif tp == "statistics-onco":
         d_s = request_data.get("date-start")
@@ -2790,6 +2798,11 @@ def data_xls_save_headers_file(meta_patients, head_data, sheet_name, name_func):
         ws = base_data.fill_xls_check_research_exam_data(ws, meta_patients)
     file_dir = save_file_disk(wb)
     return file_dir
+
+
+@login_required
+def bak_researches(request):
+    return JsonResponse({"rows": bak_services.bak_research_options()})
 
 
 @csrf_exempt

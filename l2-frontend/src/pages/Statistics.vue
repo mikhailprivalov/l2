@@ -196,6 +196,22 @@
             </div>
           </div>
           <div
+            v-if="checkReportParam(PARAMS_TYPES.BAK_RESEARCHES)"
+            :key="PARAMS_TYPES.BAK_RESEARCHES"
+            class="input-group"
+          >
+            <span class="input-group-addon">Услуги:</span>
+            <treeselect
+              v-model="values.bakResearches"
+              class="treeselect-noborder treeselect-wide"
+              :multiple="true"
+              :disable-branch-nodes="true"
+              :options="bakResearches"
+              :clearable="true"
+              placeholder="Услуги категории бактериология"
+            />
+          </div>
+          <div
             v-if="checkReportParam(PARAMS_TYPES.FIN_SOURCE)"
             :key="PARAMS_TYPES.FIN_SOURCE"
             class="input-group"
@@ -569,6 +585,7 @@ const PARAMS_TYPES = {
   LOAD_FILE: 'LOAD_FILE',
   RESEARCH: 'RESEARCH',
   RESEARCH_CREATE: 'RESEARCH_CREATE',
+  BAK_RESEARCHES: 'BAK_RESEARCHES',
   COMPANY: 'COMPANY',
   HOSPITAL: 'HOSPITAL',
   MONTH_YEAR: 'MONTH_YEAR',
@@ -782,6 +799,13 @@ const STATS_CATEGORIES = {
         unlimitPeriod: true,
         url: '/statistic/xls?type=user-login&date-start=<date-start>&date-end=<date-end>',
       },
+      bakServices: {
+        groups: ['Статистика-вакцинация', 'Статистика-онкоподозрение', 'Статистика-реестры', 'Просмотр статистики'],
+        title: 'Бак. услуги',
+        params: [PARAMS_TYPES.DATE_RANGE, PARAMS_TYPES.BAK_RESEARCHES],
+        unlimitPeriod: true,
+        url: '/statistic/xls?type=bak-services&research=<research>&date-start=<date-start>&date-end=<date-end>',
+      },
     },
   },
   covid19: {
@@ -868,6 +892,7 @@ const getVaues = () => ({
   doctor: null,
   dep: null,
   research: null,
+  bakResearches: [],
   company: null,
   hospital: null,
   month: moment().month() + 1,
@@ -911,6 +936,7 @@ const jsonv = data => encodeURIComponent(JSON.stringify(data));
       hospitals: [],
       doctors: [],
       researchSets: [],
+      bakResearches: [],
       typesReport: [],
       typesMagazine: [],
       typeDepartments: [],
@@ -947,6 +973,7 @@ const jsonv = data => encodeURIComponent(JSON.stringify(data));
     this.loadHospitals();
     this.loadDoctors();
     this.loadResearchSets();
+    this.loadBakResearches();
     this.loadTypesReport();
     this.loadTypesMagazine();
     this.loadTypeDepartments();
@@ -982,6 +1009,8 @@ export default class Statistics extends Vue {
   doctors: any[];
 
   researchSets: any[];
+
+  bakResearches: any[];
 
   typesReport: any[];
 
@@ -1068,6 +1097,11 @@ export default class Statistics extends Vue {
     const { rows } = await this.$api('users/get-doctors-by-group');
     this.doctors = rows;
     await this.$store.dispatch(actions.DEC_LOADING);
+  }
+
+  async loadBakResearches() {
+    const result = await this.$api('statistic/bak-researches');
+    this.bakResearches = result?.rows || [];
   }
 
   async loadResearchSets() {
@@ -1266,6 +1300,14 @@ export default class Statistics extends Vue {
 
       if (this.PARAMS_TYPES.TYPE_DEPARTMENT === p) {
         url = url.replace('<type-department>', this.values.typeDepartment);
+      }
+
+      if (this.PARAMS_TYPES.BAK_RESEARCHES === p) {
+        if (!this.values.bakResearches || this.values.bakResearches.length === 0) {
+          return null;
+        }
+
+        url = url.replace('<research>', this.values.bakResearches.join(','));
       }
 
       if (this.PARAMS_TYPES.RESEARCH === p) {
