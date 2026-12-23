@@ -766,7 +766,8 @@ const STATS_CATEGORIES = {
   },
   common: {
     title: 'Общая статистика',
-    groups: ['Статистика-вакцинация', 'Статистика-онкоподозрение', 'Статистика-реестры', 'Просмотр статистики'],
+    groups: ['Статистика-вакцинация', 'Статистика-онкоподозрение', 'Статистика-реестры', 'Просмотр статистики',
+      'Бактериологический отчёт'],
     reports: {
       vac: {
         groups: ['Статистика-вакцинация'],
@@ -800,7 +801,7 @@ const STATS_CATEGORIES = {
         url: '/statistic/xls?type=user-login&date-start=<date-start>&date-end=<date-end>',
       },
       bakServices: {
-        groups: ['Статистика-вакцинация', 'Статистика-онкоподозрение', 'Статистика-реестры', 'Просмотр статистики'],
+        groups: ['Бактериологический отчёт'],
         title: 'Бак. услуги',
         params: [PARAMS_TYPES.DATE_RANGE, PARAMS_TYPES.BAK_RESEARCHES],
         unlimitPeriod: true,
