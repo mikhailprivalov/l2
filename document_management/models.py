@@ -5977,12 +5977,19 @@ class Documents(models.Model):
         return {"ok": True, "id": self.pk, "planId": self.plan_id, "confirmed": bool(self.time_confirm)}
 
     @staticmethod
+    def creator_ecp_required(document):
+        if not document or not document.type_document_id:
+            return False
+        type_doc = document.type_document
+        return bool(type_doc and type_doc.creator_ecp)
+
+    @staticmethod
     def refresh_pdf_base64(document):
         if not document:
             return None, "Документ не найден"
         from directions.models import DirectionDocument
 
-        if not document.creator_ecp and not DirectionDocument.for_document(document):
+        if not Documents.creator_ecp_required(document) and not DirectionDocument.for_document(document):
             return None, None
         return DirectionDocument.document_file_base64(document, refresh=True)
 
@@ -6000,7 +6007,7 @@ class Documents(models.Model):
 
     @staticmethod
     def can_creator_sign(document, who):
-        if not document or not who or not document.creator_ecp:
+        if not document or not who or not Documents.creator_ecp_required(document):
             return False
         if not Documents.can_see_document(document, who):
             return False
@@ -6406,7 +6413,7 @@ class Documents(models.Model):
         payload["showApprove"] = bool(obj.type_document.show_approve) if obj.type_document_id and obj.type_document else True
         payload["approveEcp"] = bool(obj.approve_ecp)
         payload["showSign"] = bool(obj.type_document.show_sign) if obj.type_document_id and obj.type_document else True
-        payload["creatorEcp"] = bool(obj.creator_ecp)
+        payload["creatorEcp"] = Documents.creator_ecp_required(obj)
         payload["creatorSigned"] = Documents.creator_signed(obj)
         payload["canCreatorSign"] = Documents.can_creator_sign(obj, who)
         payload["signers"] = DocumentEmployeeSign.signers_json(obj)
