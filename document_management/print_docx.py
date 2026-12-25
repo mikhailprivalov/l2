@@ -11,7 +11,7 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
-from docxtpl import DocxTemplate
+from docxtpl import DocxTemplate, InlineImage
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -474,12 +474,46 @@ def _append_signature_stamps(docx_bytes, stamps):
     return buffer.getvalue()
 
 
-def _render_docx_bytes(document):
+def _creator_signs(document):
+    from directions.models import DirectionDocument, DocumentSign
+
+    row = DirectionDocument.for_document(document)
+    if not row:
+        return []
+    return list(
+        DocumentSign.objects.filter(
+            document=row,
+            sign_type=DirectionDocument.CREATOR_SIGN_TYPE,
+            sign_certificate__isnull=False,
+        ).select_related("sign_certificate", "executor")
+    )
+
+
+def _stamp_user_value(template, document):
+    from results.schema_docx.forms100 import _certificate_stamp_image, get_stamp_doctor_image
+
+    signs = _creator_signs(document)
+    if signs:
+        try:
+            image = _certificate_stamp_image(signs)
+        except Exception:
+            image = None
+        if image:
+            width_mm = 90
+            height_mm = width_mm * image.height_px / image.width_px
+            return InlineImage(template, image, width=Mm(width_mm), height=Mm(height_mm))
+        doctor = signs[0].executor if signs[0].executor_id else None
+        return get_stamp_doctor_image(template, doctor)
+    return ""
+
+
+def _render_docx_bytes(document, include_stamp=True):
     iss = _document_iss(document)
     template = DocxTemplate(document.type_document.print_docx.path)
     context = _context_for_iss(iss.pk if iss else None)
     context.update(_document_print_context(document, iss))
     context["ru_date"] = ru_date
+    context["stamp_user"] = _stamp_user_value(template, document) if include_stamp else ""
     template.render(context)
     buffer = BytesIO()
     template.save(buffer)
@@ -835,12 +869,20 @@ def render_document_print(document_id, output_format, doctor):
         except Exception as exc:
             DocumentManagerLog.write(DocumentManagerLog.PRINT_ERROR, doctor, {"error": str(exc), "message": "Печать ДОУ pdf"}, document_id=document.pk)
             return _error("Не удалось сделать PDF")
+        from directions.models import DirectionDocument
+
+        if not DirectionDocument.creator_signed(document):
+            DirectionDocument.store_document_file(document, pdf_bytes)
         return _file_response(pdf_bytes, _file_name(document, "pdf"), "application/pdf", False)
     try:
         pdf_bytes = _pdf_bytes_without_template(document)
     except Exception as exc:
         DocumentManagerLog.write(DocumentManagerLog.PRINT_ERROR, doctor, {"error": str(exc), "message": "Печать ДОУ pdf"}, document_id=document.pk)
         return _error("Не удалось сделать PDF")
+    from directions.models import DirectionDocument
+
+    if not DirectionDocument.creator_signed(document):
+        DirectionDocument.store_document_file(document, pdf_bytes)
     return _file_response(pdf_bytes, _file_name(document, "pdf"), "application/pdf", False)
 
 
@@ -849,7 +891,7 @@ def render_document_pdf_bytes(document):
         return None, "Документ не найден"
     if _has_print_template(document):
         try:
-            docx_bytes = _render_docx_bytes(document)
+            docx_bytes = _render_docx_bytes(document, include_stamp=False)
         except Exception:
             return None, "Не удалось заполнить шаблон"
         try:

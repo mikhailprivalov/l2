@@ -78,6 +78,8 @@ urlpatterns = [
     path('documents/signers', views.documents_signers),
     path('documents/sign-file', views.documents_sign_file),
     path('documents/sign', views.documents_sign),
+    path('documents/creator-sign-file', views.documents_creator_sign_file),
+    path('documents/creator-sign', views.documents_creator_sign),
     path('blocks/list', views.blocks_list),
     path('blocks/create', views.blocks_create),
     path('blocks/details', views.blocks_details),

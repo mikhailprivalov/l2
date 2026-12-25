@@ -5074,6 +5074,8 @@ def eds_add_sign(request):
     cert_details = data.get('certDetails')
     direction_document: DirectionDocument = DirectionDocument.objects.get(pk=pk)
     direction: Napravleniya = direction_document.direction
+    if not direction:
+        return status_response(False, 'Документ не найден')
 
     if SettingManager.l2('required_equal_hosp_for_eds', default='true') and direction.get_hospital() != request.user.doctorprofile.get_hospital():
         return status_response(False, 'Направление не в вашу организацию!')

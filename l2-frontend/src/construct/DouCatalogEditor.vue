@@ -255,12 +255,16 @@
             </template>
           </div>
         </div>
-        <div class="empty-templates">
-          В файле: &#123;&#123;id&#125;&#125;.
+        <div
+          v-pre
+          class="empty-templates"
+        >
+          В файле: {{id}}.
           Для наставляемого и наставника ещё
-          &#123;&#123;id_fio&#125;&#125;,
-          &#123;&#123;id_dolzhnost&#125;&#125;,
-          &#123;&#123;id_podrazdelenie&#125;&#125;
+          {{id_fio}},
+          {{id_dolzhnost}},
+          {{id_podrazdelenie}}.
+          Штамп ЭЦП: {{stamp_user}}
         </div>
         <div class="template-row">
           <span class="input-group-addon">Согласовать</span>
@@ -345,6 +349,15 @@
               {{ journal.title }}
             </option>
           </select>
+        </div>
+        <div class="template-row">
+          <span class="input-group-addon">ЭЦП</span>
+          <label class="plan-flag">
+            <input
+              v-model="creatorEcp"
+              type="checkbox"
+            >
+          </label>
         </div>
       </div>
       <div
@@ -497,6 +510,7 @@ const props = defineProps<{
   showApproveValue?: boolean;
   approveEcpValue?: boolean;
   showSignValue?: boolean;
+  creatorEcpValue?: boolean;
   testDefaultOwnerTitle?: string;
   creatorsValue?: CreatorPerson[];
   defaultTypeDocumentIdValue?: number | null;
@@ -538,6 +552,7 @@ const isTestDefaulta = ref(false);
 const showApprove = ref(true);
 const approveEcp = ref(false);
 const showSign = ref(true);
+const creatorEcp = ref(false);
 const creators = ref<CreatorPerson[]>([]);
 const defaultTypeDocumentId = ref<number>(-1);
 const placeSectionId = ref<number>(-1);
@@ -671,6 +686,7 @@ const fill = () => {
   showApprove.value = props.showApproveValue !== false;
   approveEcp.value = showApprove.value && Boolean(props.approveEcpValue);
   showSign.value = props.showSignValue !== false;
+  creatorEcp.value = Boolean(props.creatorEcpValue);
   creators.value = (props.creatorsValue || []).map(row => ({
     id: row.id,
     fio: row.fio || '',
@@ -716,6 +732,7 @@ watch(
     props.showApproveValue,
     props.approveEcpValue,
     props.showSignValue,
+    props.creatorEcpValue,
     props.creatorsValue,
     props.defaultTypeDocumentIdValue,
     props.placeSectionIdValue,
@@ -1038,6 +1055,7 @@ const save = async () => {
         showApprove: showApprove.value,
         approveEcp: showApprove.value && approveEcp.value,
         showSign: showSign.value,
+        creatorEcp: creatorEcp.value,
         creatorIds: creators.value.map(row => row.id),
       };
     }
@@ -1276,7 +1294,17 @@ const save = async () => {
   height: 34px;
 }
 
+:deep(.creators-field.addressee-field--button-only) {
+  flex: 0 0 auto;
+  background: #fff;
+  border-bottom: 1px solid #96a0ad;
+}
+
 :deep(.creators-field .addressee-field__btn) {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 88px;
+  padding: 0 12px;
   border-top: none !important;
   border-bottom: none !important;
   border-right: none !important;
