@@ -101,6 +101,7 @@
         :show-approve-value="selectedItem?.showApprove"
         :approve-ecp-value="selectedItem?.approveEcp"
         :show-sign-value="selectedItem?.showSign"
+        :creator-ecp-value="selectedItem?.creatorEcp"
         :test-default-owner-title="testDefaultOwnerTitle"
         :creators-value="selectedItem?.creators"
         :default-type-document-id-value="selectedItem?.defaultTypeDocumentId"
@@ -218,6 +219,7 @@ interface CatalogItem {
   showApprove?: boolean;
   approveEcp?: boolean;
   showSign?: boolean;
+  creatorEcp?: boolean;
   creators?: { id: number; fio: string; department?: string }[];
   defaultTypeDocumentId?: number | null;
   defaultTypeDocumentTitle?: string;

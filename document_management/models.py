@@ -797,6 +797,7 @@ class TypeDocuments(models.Model):
     show_approve = models.BooleanField(default=True, blank=True, help_text="Показывать согласование на форме документа")
     approve_ecp = models.BooleanField(default=False, blank=True, help_text="Согласование электронной подписью")
     show_sign = models.BooleanField(default=True, blank=True, help_text="Показывать подпись на форме документа")
+    creator_ecp = models.BooleanField(default=False, blank=True, help_text="Подписание документа ЭЦП создателем")
     print_docx = models.FileField(upload_to=get_print_docx_path, default=None, null=True, blank=True, help_text="Шаблон печати docx")
 
     class Meta:
@@ -879,6 +880,7 @@ class TypeDocuments(models.Model):
             "showApprove": bool(self.show_approve),
             "approveEcp": bool(self.approve_ecp) and bool(self.show_approve),
             "showSign": bool(self.show_sign),
+            "creatorEcp": bool(self.creator_ecp),
             "creators": self.get_creators(),
             "hasPrintTemplate": bool(self.print_docx),
             "printTemplateName": os.path.basename(self.print_docx.name) if self.print_docx else "",
@@ -1065,6 +1067,7 @@ class TypeDocuments(models.Model):
         show_approve=True,
         show_sign=True,
         approve_ecp=False,
+        creator_ecp=False,
     ):
         from directory.models import Researches
 
@@ -1145,6 +1148,7 @@ class TypeDocuments(models.Model):
                 bool(show_approve),
                 bool(show_sign),
                 bool(approve_ecp) and bool(show_approve),
+                bool(creator_ecp),
             )
         except IntegrityError:
             if not test_default_flag:
@@ -1179,6 +1183,7 @@ class TypeDocuments(models.Model):
         show_approve=True,
         show_sign=True,
         approve_ecp=False,
+        creator_ecp=False,
     ):
         with transaction.atomic():
             if test_default_flag:
@@ -1203,6 +1208,7 @@ class TypeDocuments(models.Model):
                     show_approve=show_approve,
                     show_sign=show_sign,
                     approve_ecp=approve_ecp,
+                    creator_ecp=creator_ecp,
                 )
             else:
                 obj = TypeDocuments.objects.filter(pk=pk).first()
@@ -1222,6 +1228,7 @@ class TypeDocuments(models.Model):
                 obj.show_approve = show_approve
                 obj.show_sign = show_sign
                 obj.approve_ecp = approve_ecp
+                obj.creator_ecp = creator_ecp
             obj.save()
             TypeDocumentLayoutTemplate.objects.filter(type_document=obj).delete()
             TypeDocumentLayoutTemplate.objects.bulk_create([TypeDocumentLayoutTemplate(type_document=obj, layout_template=row, order=index) for index, row in enumerate(templates)])
@@ -3501,7 +3508,9 @@ class DouTestAttempt(models.Model):
         schema = TypeDocumentsSchema.objects.filter(type_document=type_doc).order_by("-created_at", "-pk").first()
         if schema is None:
             schema = TypeDocumentsSchema.get_or_create_for_type(type_doc)
-        obj = Documents.objects.create(type_document=type_doc, who_create=doctor, body_values={}, schema=schema, approve_ecp=bool(type_doc.approve_ecp))
+        obj = Documents.objects.create(
+            type_document=type_doc, who_create=doctor, body_values={}, schema=schema, approve_ecp=bool(type_doc.approve_ecp), creator_ecp=bool(type_doc.creator_ecp)
+        )
         Issledovaniya.objects.create(document=obj, research=None, creator=doctor)
         title = f"{type_doc.title or 'Документ'} №{obj.pk}"
         Documents.log_action(obj.pk, Documents.LOG_CREATE, doctor, {"title": title, "typeId": type_doc.pk, "typeTitle": type_doc.title or ""})
@@ -3630,6 +3639,8 @@ class DouTestAttempt(models.Model):
             elif document is not None:
                 attempt.document = document
             attempt.save()
+            if attempt.document_id:
+                Documents.refresh_pdf_base64(attempt.document)
             if not confirm and attempt.document_id:
                 title, type_title = DouTestAttempt._log_title(attempt.document)
                 Documents.log_action(
@@ -4384,6 +4395,7 @@ class Documents(models.Model):
     approval_journal_copy = models.BooleanField(default=False, blank=True, help_text="Копия журнала утверждения, заполняется из показателей куратора")
     approval_order = models.CharField(max_length=16, default="parallel", blank=True, help_text="Порядок согласования: parallel или sequential")
     approve_ecp = models.BooleanField(default=False, blank=True, help_text="Согласование электронной подписью")
+    creator_ecp = models.BooleanField(default=False, blank=True, help_text="Подписание документа ЭЦП создателем")
     type_case = models.ForeignKey(
         TypeCases,
         related_name="created_documents",
@@ -5824,6 +5836,7 @@ class Documents(models.Model):
                 plan=plan,
                 parent_document=parent,
                 approve_ecp=bool(type_doc.approve_ecp),
+                creator_ecp=bool(type_doc.creator_ecp),
             )
             if document_case:
                 DocumentCaseLink.objects.create(document=obj, document_case=document_case)
@@ -5948,6 +5961,7 @@ class Documents(models.Model):
                     iss.time_confirmation = now
                     iss.save(update_fields=["doc_confirmation", "time_confirmation"])
                 ControlPlan.replace_for_document(self)
+        Documents.refresh_pdf_base64(self)
         Documents.log_action(
             self.pk,
             Documents.LOG_CONFIRM if with_confirm else Documents.LOG_SAVE,
@@ -5961,6 +5975,78 @@ class Documents(models.Model):
             },
         )
         return {"ok": True, "id": self.pk, "planId": self.plan_id, "confirmed": bool(self.time_confirm)}
+
+    @staticmethod
+    def refresh_pdf_base64(document):
+        if not document:
+            return None, "Документ не найден"
+        from directions.models import DirectionDocument
+
+        if not document.creator_ecp and not DirectionDocument.for_document(document):
+            return None, None
+        return DirectionDocument.document_file_base64(document, refresh=True)
+
+    @staticmethod
+    def document_pdf_base64(document, refresh=False):
+        from directions.models import DirectionDocument
+
+        return DirectionDocument.document_file_base64(document, refresh=refresh)
+
+    @staticmethod
+    def creator_signed(document, who=None):
+        from directions.models import DirectionDocument
+
+        return DirectionDocument.creator_signed(document, who)
+
+    @staticmethod
+    def can_creator_sign(document, who):
+        if not document or not who or not document.creator_ecp:
+            return False
+        if not Documents.can_see_document(document, who):
+            return False
+        if document.who_create_id != who.pk:
+            return False
+        return not Documents.creator_signed(document, who)
+
+    @staticmethod
+    def creator_sign_file(document, who):
+        if not Documents.can_creator_sign(document, who):
+            if document and who and Documents.creator_signed(document, who):
+                return {"ok": False, "message": "Документ уже подписан"}
+            return {"ok": False, "message": "Подпись не требуется"}
+        pdf_base64, pdf_error = Documents.document_pdf_base64(document)
+        if pdf_error or not pdf_base64:
+            return {"ok": False, "message": pdf_error or "Не удалось сделать PDF"}
+        return {"ok": True, "pdf": pdf_base64}
+
+    @staticmethod
+    def creator_sign(document, who, sign_value, certificate):
+        if not Documents.can_creator_sign(document, who):
+            if document and who and Documents.creator_signed(document, who):
+                return {"ok": False, "message": "Документ уже подписан"}
+            return {"ok": False, "message": "Подпись не требуется"}
+        sign_value = str(sign_value or "").strip()
+        if not sign_value:
+            return {"ok": False, "message": "Некорректная подпись"}
+        if not certificate:
+            return {"ok": False, "message": "Некорректный сертификат"}
+        from directions.models import DirectionDocument, DocumentSign
+
+        pdf_base64, pdf_error = Documents.document_pdf_base64(document)
+        if pdf_error or not pdf_base64:
+            return {"ok": False, "message": pdf_error or "Не удалось сделать PDF"}
+        row = DirectionDocument.for_document(document)
+        if not row:
+            return {"ok": False, "message": "PDF документа не сохранён"}
+        DocumentSign.objects.create(
+            document=row,
+            executor=who,
+            sign_type=DirectionDocument.CREATOR_SIGN_TYPE,
+            sign_value=sign_value,
+            sign_certificate=certificate,
+        )
+        Documents.log_action(document.pk, Documents.LOG_SIGN, who, {"employeeFio": who.get_fio(), "ecp": True, "creator": True})
+        return {"ok": True, "creatorSigned": True, "canCreatorSign": False}
 
     def get_issledovaniye(self):
         from directions.models import Issledovaniya
@@ -6320,6 +6406,9 @@ class Documents(models.Model):
         payload["showApprove"] = bool(obj.type_document.show_approve) if obj.type_document_id and obj.type_document else True
         payload["approveEcp"] = bool(obj.approve_ecp)
         payload["showSign"] = bool(obj.type_document.show_sign) if obj.type_document_id and obj.type_document else True
+        payload["creatorEcp"] = bool(obj.creator_ecp)
+        payload["creatorSigned"] = Documents.creator_signed(obj)
+        payload["canCreatorSign"] = Documents.can_creator_sign(obj, who)
         payload["signers"] = DocumentEmployeeSign.signers_json(obj)
         payload["canEditSigners"] = DocumentEmployeeSign.can_edit(obj, who)
         payload["canSign"] = DocumentEmployeeSign.can_sign(obj, who)
@@ -6464,6 +6553,7 @@ class Documents(models.Model):
             if with_confirm:
                 ControlPlan.replace_for_document(document)
             DocumentRecent.objects.filter(document=document).update(topic=document.topic_value(iss, research=research))
+        Documents.refresh_pdf_base64(document)
         Documents.log_action(
             document.pk,
             Documents.LOG_CONFIRM if with_confirm else Documents.LOG_SAVE,
@@ -6515,6 +6605,7 @@ class Documents(models.Model):
             obj.save(update_fields=["time_confirm", "who_confirm", "test_passed"])
             ControlPlan.objects.filter(document=obj).delete()
             DouTestAttempt.objects.filter(document=obj, confirmed_at__isnull=False).update(confirmed_at=None)
+        Documents.refresh_pdf_base64(obj)
         Documents.log_action(
             obj.pk,
             Documents.LOG_RESET,
@@ -7392,14 +7483,10 @@ class DocumentEmployeeApprove(models.Model):
             return {"ok": False, "message": "Электронная подпись не требуется"}
         if not waiting:
             return {"ok": False, "message": "Согласование не требуется"}
-        import base64
-
-        from document_management.print_docx import render_document_pdf_bytes
-
-        pdf_bytes, pdf_error = render_document_pdf_bytes(document)
-        if pdf_error or not pdf_bytes:
+        pdf_base64, pdf_error = Documents.document_pdf_base64(document)
+        if pdf_error or not pdf_base64:
             return {"ok": False, "message": pdf_error or "Не удалось сделать PDF"}
-        return {"ok": True, "pdf": base64.b64encode(pdf_bytes).decode("ascii")}
+        return {"ok": True, "pdf": pdf_base64}
 
     @classmethod
     def approve(cls, document, who, comment=None, sign_value=None, certificate=None):
@@ -7780,14 +7867,10 @@ class DocumentEmployeeSign(models.Model):
             return {"ok": False, "message": "Документ не найден"}
         if not cls.can_sign(document, who):
             return {"ok": False, "message": "Подпись не требуется"}
-        import base64
-
-        from document_management.print_docx import render_document_pdf_bytes
-
-        pdf_bytes, pdf_error = render_document_pdf_bytes(document)
-        if pdf_error or not pdf_bytes:
+        pdf_base64, pdf_error = Documents.document_pdf_base64(document)
+        if pdf_error or not pdf_base64:
             return {"ok": False, "message": pdf_error or "Не удалось сделать PDF"}
-        return {"ok": True, "pdf": base64.b64encode(pdf_bytes).decode("ascii")}
+        return {"ok": True, "pdf": pdf_base64}
 
     @classmethod
     def sign(cls, document, who, sign_value, certificate):

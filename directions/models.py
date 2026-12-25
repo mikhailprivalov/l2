@@ -2472,6 +2472,8 @@ class AdditionNapravleniya(models.Model):
 
 
 def get_direction_file_path(instance: 'DirectionDocument', filename):
+    if instance.document_id and not instance.direction_id:
+        return os.path.join('documents', str(instance.document_id), filename)
     iss = Issledovaniya.objects.filter(napravleniye_id=instance.direction.pk).first()
     return os.path.join('directions', str(iss.doc_confirmation.hospital.code_tfoms), str(instance.direction.pk), filename)
 
@@ -2480,13 +2482,15 @@ class DirectionDocument(models.Model):
     PDF = 'pdf'
     CDA = 'cda'
     CPP = 'cpp'
+    CREATOR_SIGN_TYPE = 'creator'
     FILE_TYPES = (
         (PDF, PDF),
         (CDA, CDA),
         (CPP, CPP),
     )
 
-    direction = models.ForeignKey(Napravleniya, on_delete=models.CASCADE, db_index=True, verbose_name="Направление")
+    direction = models.ForeignKey(Napravleniya, on_delete=models.CASCADE, db_index=True, verbose_name="Направление", blank=True, null=True, default=None)
+    document = models.ForeignKey(Documents, on_delete=models.CASCADE, db_index=True, verbose_name="Документ", related_name="direction_documents", blank=True, null=True, default=None)
     file_type = models.CharField(max_length=3, db_index=True, verbose_name="Тип файла")
     file = models.FileField(upload_to=get_direction_file_path, blank=True, null=True, default=None, verbose_name="Файл документа")
     is_archive = models.BooleanField(db_index=True, verbose_name="Архивный документ", blank=True, default=False)
@@ -2494,12 +2498,89 @@ class DirectionDocument(models.Model):
     last_confirmed_at = models.DateTimeField(null=True, blank=True, db_index=True, help_text='Дата и время подтверждения протокола')
 
     def __str__(self) -> str:
+        if self.document_id:
+            return f"Документ {self.document_id} — {self.file_type}"
         return f"{self.direction} — {self.file_type} – {self.last_confirmed_at}"
+
+    @classmethod
+    def for_document(cls, document):
+        if not document:
+            return None
+        document_id = document.pk if hasattr(document, "pk") else document
+        return cls.objects.filter(document_id=document_id, file_type=cls.PDF, is_archive=False).order_by("-pk").first()
+
+    @staticmethod
+    def _read_file(row):
+        if not row or not row.file:
+            return b""
+        row.file.open("rb")
+        try:
+            return row.file.read()
+        finally:
+            row.file.close()
+
+    @classmethod
+    def store_document_file(cls, document, pdf_bytes):
+        if not document or not pdf_bytes:
+            return None
+        from django.core.files.base import ContentFile
+
+        filename = f"{document.pk}.pdf"
+        row = cls.for_document(document)
+        if row and cls._read_file(row) == pdf_bytes:
+            return row
+        if not row:
+            row = cls.objects.create(
+                direction=None,
+                document=document,
+                file_type=cls.PDF,
+                is_archive=False,
+            )
+        elif row.file:
+            row.file.delete(save=False)
+            DocumentSign.objects.filter(document=row, sign_type=cls.CREATOR_SIGN_TYPE).delete()
+        row.file.save(filename, ContentFile(pdf_bytes), save=True)
+        return row
+
+    @classmethod
+    def document_file_base64(cls, document, refresh=False):
+        row = cls.for_document(document)
+        if row and row.file and not refresh:
+            raw = cls._read_file(row)
+            if raw:
+                return base64.b64encode(raw).decode("ascii"), None
+        from document_management.print_docx import render_document_pdf_bytes
+
+        pdf_bytes, pdf_error = render_document_pdf_bytes(document)
+        if pdf_error or not pdf_bytes:
+            return None, pdf_error or "Не удалось сделать PDF"
+        row = cls.store_document_file(document, pdf_bytes)
+        raw = cls._read_file(row)
+        if not raw:
+            return None, "Не удалось сохранить PDF"
+        return base64.b64encode(raw).decode("ascii"), None
+
+    @classmethod
+    def creator_signed(cls, document, who=None):
+        row = cls.for_document(document)
+        if not row:
+            return False
+        qs = DocumentSign.objects.filter(document=row, sign_type=cls.CREATOR_SIGN_TYPE)
+        if who:
+            qs = qs.filter(executor=who)
+        return qs.exists()
 
     class Meta:
         unique_together = ('direction', 'file_type', 'last_confirmed_at')
         verbose_name = 'Документ направления'
         verbose_name_plural = 'Документы направлений'
+        constraints = [
+            models.UniqueConstraint(
+                fields=["document", "file_type"],
+                condition=models.Q(document__isnull=False),
+                name="directiondocument_document_file_type",
+            ),
+        ]
 
 
 class SignatureCertificateDetails(models.Model):

@@ -140,6 +140,7 @@ def types_update(request):
         data.get("showApprove", True),
         data.get("showSign", True),
         data.get("approveEcp", False),
+        data.get("creatorEcp", False),
     )
     if result.get("ok"):
         _audit(request, DocumentManagerLog.TYPE, {"id": result.get("id"), "title": result.get("title")}, object_key=result.get("id"))
@@ -647,6 +648,37 @@ def documents_sign(request):
         return status_response(False, "Документ не найден")
     certificate = SignatureCertificateDetails.get_or_update(str(data.get("certThumbprint") or ""), data.get("certDetails"))
     result = DocumentEmployeeSign.sign(document, doctor, data.get("sign"), certificate)
+    if result.get("ok"):
+        return status_response(True, data=result)
+    return status_response(False, result.get("message"))
+
+
+@login_required
+@group_required("ДОУ: просмотр документов")
+def documents_creator_sign_file(request):
+    data = _request_data(request)
+    doctor = request.user.doctorprofile
+    document = Documents.objects.filter(pk=data.get("id")).first()
+    if not document or not Documents.can_see_document(document, doctor):
+        return status_response(False, "Документ не найден")
+    result = Documents.creator_sign_file(document, doctor)
+    if result.get("ok"):
+        return JsonResponse(result)
+    return status_response(False, result.get("message"))
+
+
+@login_required
+@group_required("ДОУ: просмотр документов")
+def documents_creator_sign(request):
+    from directions.models import SignatureCertificateDetails
+
+    data = _request_data(request)
+    doctor = request.user.doctorprofile
+    document = Documents.objects.filter(pk=data.get("id")).first()
+    if not document or not Documents.can_see_document(document, doctor):
+        return status_response(False, "Документ не найден")
+    certificate = SignatureCertificateDetails.get_or_update(str(data.get("certThumbprint") or ""), data.get("certDetails"))
+    result = Documents.creator_sign(document, doctor, data.get("sign"), certificate)
     if result.get("ok"):
         return status_response(True, data=result)
     return status_response(False, result.get("message"))

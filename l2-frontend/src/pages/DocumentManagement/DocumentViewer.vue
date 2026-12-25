@@ -46,7 +46,7 @@
             class="doc-agreed"
           >Согласован</span>
           <span
-            v-if="showSign && allSignersSigned"
+            v-if="(showSign && allSignersSigned) || creatorSigned"
             class="doc-agreed"
           >Подписан</span>
         </div>
@@ -289,6 +289,15 @@
                     rel="noopener"
                   >pdf</a>
                   <button
+                    v-if="row.canCreatorSign"
+                    class="btn btn-blue-nb sign-doc-btn"
+                    type="button"
+                    :disabled="signBusy"
+                    @click="openCreatorSign(row.id)"
+                  >
+                    Подписать
+                  </button>
+                  <button
                     v-if="!row.confirmed && !row.approvalJournalCopy"
                     class="btn btn-blue-nb"
                     type="button"
@@ -413,6 +422,15 @@
               target="_blank"
               rel="noopener"
             >pdf</a>
+            <button
+              v-if="canCreatorSign"
+              class="btn btn-blue-nb sign-doc-btn"
+              type="button"
+              :disabled="signBusy"
+              @click="openCreatorSign(documentId)"
+            >
+              Подписать
+            </button>
           </template>
           <template #trailing>
             <button
@@ -531,6 +549,15 @@
           rel="noopener"
         >pdf</a>
         <button
+          v-if="canCreatorSign"
+          class="btn btn-blue-nb sign-doc-btn"
+          type="button"
+          :disabled="signBusy"
+          @click="openCreatorSign(documentId)"
+        >
+          Подписать
+        </button>
+        <button
           v-if="!formLocked"
           class="btn btn-blue-nb"
           type="button"
@@ -594,6 +621,22 @@
           <i class="fa-solid fa-diagram-project" />
         </button>
         <div class="res-title" />
+        <a
+          v-if="documentId"
+          class="print-link a-under"
+          :href="printHref(documentId, 'pdf')"
+          target="_blank"
+          rel="noopener"
+        >pdf</a>
+        <button
+          v-if="canCreatorSign"
+          class="btn btn-blue-nb sign-doc-btn"
+          type="button"
+          :disabled="signBusy"
+          @click="openCreatorSign(documentId)"
+        >
+          Подписать
+        </button>
         <button
           class="btn btn-blue-nb"
           type="button"
@@ -919,7 +962,7 @@
       min-width="640px"
       @close="closeSign"
     >
-      <span slot="header">{{ signPurpose === 'approve' ? 'Согласовать ЭЦП' : 'Подписать' }}</span>
+      <span slot="header">{{ signModalTitle }}</span>
       <div
         slot="body"
         class="sign-body"
@@ -979,7 +1022,7 @@
           :disabled="signBusy || !selectedThumbprint"
           @click="confirmSign"
         >
-          {{ signPurpose === 'approve' ? 'Согласовать ЭЦП' : 'Подписать' }}
+          {{ signModalTitle }}
         </button>
       </div>
     </Modal>
@@ -1146,7 +1189,11 @@ type SignCertificateRow = {
   validFrom: string;
   validTo: string;
 };
-const signPurpose = ref<'sign' | 'approve'>('sign');
+const signPurpose = ref<'sign' | 'approve' | 'creator'>('sign');
+const signDocumentId = ref<number | null>(null);
+const creatorSigned = ref(false);
+const canCreatorSign = ref(false);
+const signModalTitle = computed(() => (signPurpose.value === 'approve' ? 'Согласовать ЭЦП' : 'Подписать'));
 const signOpen = ref(false);
 const signChecked = ref(false);
 const signHasPlugin = ref(false);
@@ -1328,6 +1375,8 @@ type CaseDocumentRow = {
   canHide: boolean;
   canReset: boolean;
   hasPrintTemplate: boolean;
+  canCreatorSign: boolean;
+  creatorSigned: boolean;
   whoConfirmed: string;
   authorLine: string;
   caseIds: number[];
@@ -1366,6 +1415,8 @@ const blankDocumentBody = () => ({
   canHide: false,
   canReset: false,
   hasPrintTemplate: false,
+  canCreatorSign: false,
+  creatorSigned: false,
   whoConfirmed: '',
   authorLine: '',
   caseIds: [],
@@ -1430,6 +1481,8 @@ const loadDocumentBody = async (id: number) => {
       canHide: Boolean(result.canHide),
       canReset: Boolean(result.canReset),
       hasPrintTemplate: Boolean(result.hasPrintTemplate),
+      canCreatorSign: Boolean(result.canCreatorSign),
+      creatorSigned: Boolean(result.creatorSigned),
       whoConfirmed: result.whoConfirmed || '',
       authorLine: result.authorLine || '',
       caseIds: idList(result.caseIds),
@@ -1698,6 +1751,7 @@ const openLinkMap = async () => {
 const closeSign = () => {
   signOpen.value = false;
   signPurpose.value = 'sign';
+  signDocumentId.value = null;
   signChecked.value = false;
   signHasPlugin.value = false;
   signPdf.value = '';
@@ -1747,6 +1801,8 @@ const load = async () => {
   showApprove.value = true;
   approveEcp.value = false;
   showSign.value = true;
+  creatorSigned.value = false;
+  canCreatorSign.value = false;
   signers.value = '[]';
   canEditSigners.value = false;
   canSign.value = false;
@@ -1811,6 +1867,8 @@ const load = async () => {
       showApprove.value = result.showApprove !== false;
       approveEcp.value = Boolean(result.approveEcp);
       showSign.value = result.showSign !== false;
+      creatorSigned.value = Boolean(result.creatorSigned);
+      canCreatorSign.value = Boolean(result.canCreatorSign);
       signers.value = JSON.stringify(result.signers || []);
       canEditSigners.value = Boolean(result.canEditSigners);
       canSign.value = Boolean(result.canSign);
@@ -2196,13 +2254,15 @@ const loadSignCertificates = async () => {
   }
 };
 
-const openSignDialog = async (endpoint: string) => {
-  if (!props.documentId || signBusy.value) {
+const openSignDialog = async (endpoint: string, documentId?: number | null) => {
+  const id = documentId || signDocumentId.value || props.documentId;
+  if (!id || signBusy.value) {
     return;
   }
+  signDocumentId.value = id;
   signBusy.value = true;
   try {
-    const result = await api(endpoint, { id: props.documentId });
+    const result = await api(endpoint, { id });
     if (!result?.ok || !result.pdf) {
       root.$emit('msg', 'error', result?.message || 'Не удалось подготовить документ');
       return;
@@ -2228,6 +2288,15 @@ const openApproveSign = async () => {
   await openSignDialog('document-manager/documents/approve-file');
 };
 
+const openCreatorSign = async (documentId?: number | null) => {
+  const id = documentId || props.documentId;
+  if (!id) {
+    return;
+  }
+  signPurpose.value = 'creator';
+  await openSignDialog('document-manager/documents/creator-sign-file', id);
+};
+
 const approveMine = async () => {
   if (!props.documentId) {
     return;
@@ -2241,7 +2310,8 @@ const approveMine = async () => {
 };
 
 const confirmSign = async () => {
-  if (!props.documentId || !signPdf.value || !selectedThumbprint.value || signBusy.value) {
+  const documentId = signDocumentId.value || props.documentId;
+  if (!documentId || !signPdf.value || !selectedThumbprint.value || signBusy.value) {
     return;
   }
   signBusy.value = true;
@@ -2269,8 +2339,31 @@ const confirmSign = async () => {
       }
       return;
     }
+    if (signPurpose.value === 'creator') {
+      const creatorResult = await api('document-manager/documents/creator-sign', {
+        id: documentId,
+        sign: signature,
+        certThumbprint: selectedThumbprint.value,
+        certDetails,
+      });
+      if (!creatorResult?.ok) {
+        root.$emit('msg', 'error', creatorResult?.message || 'Не удалось подписать');
+        return;
+      }
+      if (documentId === props.documentId) {
+        creatorSigned.value = true;
+        canCreatorSign.value = false;
+      }
+      if (caseListMode.value) {
+        patchDocument(documentId, { creatorSigned: true, canCreatorSign: false });
+      }
+      closeSign();
+      root.$emit('msg', 'ok', 'Подписано');
+      emit('signed');
+      return;
+    }
     const result = await api('document-manager/documents/sign', {
-      id: props.documentId,
+      id: documentId,
       sign: signature,
       certThumbprint: selectedThumbprint.value,
       certDetails,
