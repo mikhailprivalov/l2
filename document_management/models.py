@@ -3508,7 +3508,8 @@ class DouTestAttempt(models.Model):
         schema = TypeDocumentsSchema.objects.filter(type_document=type_doc).order_by("-created_at", "-pk").first()
         if schema is None:
             schema = TypeDocumentsSchema.get_or_create_for_type(type_doc)
-        obj = Documents.objects.create(type_document=type_doc, who_create=doctor, body_values={}, schema=schema, approve_ecp=bool(type_doc.approve_ecp), creator_ecp=bool(type_doc.creator_ecp))
+        obj = Documents.objects.create(type_document=type_doc, who_create=doctor, body_values={}, schema=schema, approve_ecp=bool(type_doc.approve_ecp),
+                                       creator_ecp=bool(type_doc.creator_ecp))
         Issledovaniya.objects.create(document=obj, research=None, creator=doctor)
         title = f"{type_doc.title or 'Документ'} №{obj.pk}"
         Documents.log_action(obj.pk, Documents.LOG_CREATE, doctor, {"title": title, "typeId": type_doc.pk, "typeTitle": type_doc.title or ""})
