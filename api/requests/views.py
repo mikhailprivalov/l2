@@ -1256,10 +1256,7 @@ def direction_to_all_list_row(direction, hospital_id=None, can_cancel_accept=Fal
             and not any(iss.time_confirmation for iss in direction.issledovaniya_set.all())
         ),
         'totallySigned': bool(direction.eds_total_signed),
-        'hasSnils': bool(
-            direction.client_id
-            and direction.client.get_card_documents(check_has_type=['СНИЛС'])
-        ),
+        'hasSnils': bool(direction.client_id and direction.client.get_card_documents(check_has_type=['СНИЛС'])),
         'doctorSignedCda': bool(doctor_signed_cda),
     }
 
