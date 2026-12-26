@@ -1305,11 +1305,7 @@ def _apply_sign_from_mo_filter(directions):
         hospital__isnull=True,
         doc__hospital__can_send_egisz=True,
     )
-    return (
-        directions.filter(pk__in=signed_by_egisz_doctor)
-        .exclude(pk__in=signed_by_doctor_without_egisz)
-        .filter(hospital_can_send)
-    )
+    return directions.filter(pk__in=signed_by_egisz_doctor).exclude(pk__in=signed_by_doctor_without_egisz).filter(hospital_can_send)
 
 
 def _apply_doctor_filter(directions, doctor_id, statuses):
