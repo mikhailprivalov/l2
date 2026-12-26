@@ -305,6 +305,13 @@
             :value="creatorsJson"
             @input="onCreatorsInput"
           />
+          <span class="input-group-addon">ЭЦП</span>
+          <label class="plan-flag">
+            <input
+              v-model="creatorEcp"
+              type="checkbox"
+            >
+          </label>
         </div>
         <div
           v-if="creators.length === 0"
@@ -349,15 +356,6 @@
               {{ journal.title }}
             </option>
           </select>
-        </div>
-        <div class="template-row">
-          <span class="input-group-addon">ЭЦП</span>
-          <label class="plan-flag">
-            <input
-              v-model="creatorEcp"
-              type="checkbox"
-            >
-          </label>
         </div>
       </div>
       <div
