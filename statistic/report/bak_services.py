@@ -26,6 +26,7 @@ COUNT_CELLS = {
 def bacteriology_researches():
     return Researches.objects.filter(hide=False, is_microbiology=True).order_by("title", "id")
 
+
 def bak_research_options():
     return [{"id": research.pk, "label": research_label(research)} for research in bacteriology_researches()]
 
