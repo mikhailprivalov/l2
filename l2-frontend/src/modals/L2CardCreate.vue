@@ -1417,17 +1417,16 @@ export default {
       return this.card.doc_types.find((x) => x.pk === t)?.title || '';
     },
     is_snils() {
-      const tt = this.doc_edit_type_title;
-      return tt === 'СНИЛС';
+      return (this.doc_edit_type_title || '').trim().toLocaleUpperCase('ru-RU').startsWith('СНИЛС');
     },
     doc_edit_fields() {
-      const tt = this.doc_edit_type_title;
+      const snils = this.is_snils;
       return {
-        serial: tt !== 'СНИЛС',
-        dates: tt !== 'СНИЛС',
-        who_give: tt !== 'СНИЛС',
+        serial: !snils,
+        dates: !snils,
+        who_give: !snils,
         masks: {
-          number: tt === 'СНИЛС' ? '999-999-999 99' : undefined,
+          number: snils ? '999-999-999 99' : undefined,
         },
       };
     },
@@ -1469,8 +1468,8 @@ export default {
       return this.card.birthday;
     },
     valid_doc() {
-      if (this.doc_edit_type_title === 'СНИЛС') {
-        return /^\d\d\d-\d\d\d-\d\d\d \d\d$/gm.test(this.document.number) && validateSnils(this.document.number);
+      if (this.is_snils) {
+        return Boolean(validateSnils(this.document.number));
       }
       return this.document.number.length > 0;
     },

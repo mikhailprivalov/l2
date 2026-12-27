@@ -24,7 +24,7 @@ COUNT_CELLS = {
 
 
 def bacteriology_researches():
-    return Researches.objects.filter(hide=False, category__title__icontains=CATEGORY_MARK).order_by("title", "id")
+    return Researches.objects.filter(hide=False, is_microbiology=True).order_by("title", "id")
 
 
 def bak_research_options():

@@ -575,6 +575,8 @@ class Napravleniya(models.Model):
     onkor_message_id = models.CharField(max_length=40, default=None, blank=True, null=True, help_text='Onkor message id', db_index=True)
     n3_odli_id = models.CharField(max_length=40, default=None, blank=True, null=True, help_text='ИД ОДЛИ', db_index=True)
     n3_iemk_ok = models.BooleanField(default=False, blank=True, null=True)
+    n3_iemk_message = models.CharField(max_length=500, default=None, blank=True, null=True, help_text='сообщение от сервиса')
+    n3_eventlog = models.CharField(max_length=500, default=None, blank=True, null=True, help_text='сообщение от РЭМД evenlog')
     ecp_ok = models.BooleanField(default=False, blank=True, null=True)
     vi_id = models.CharField(max_length=40, default=None, blank=True, null=True, help_text='ИД VI', db_index=True)
     eds_required_documents = ArrayField(models.CharField(max_length=3), verbose_name='Необходимые документы для ЭЦП', default=list, blank=True, db_index=True)

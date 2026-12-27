@@ -108,6 +108,39 @@ def data_by_direction(request):
 
 
 @api_view(['POST'])
+def n3_data_by_direction(request):
+    token = request.META.get("HTTP_AUTHORIZATION")
+    token = token.replace("Bearer ", "")
+    if not token:
+        return Response({"message": "token is empty"})
+    token_is_not_valid = False
+    try:
+        app = Application.objects.filter(active=True, key=token).first()
+        if not app:
+            token_is_not_valid = True
+    except:
+        token_is_not_valid = True
+
+    if token_is_not_valid:
+        return Response({"message": "token is not valid"})
+
+    data = json.loads(request.body)
+    direction_id = data.get("directionId")
+    direction = Napravleniya.objects.filter(pk=direction_id).first()
+    if direction.received_by_rmq or direction.n3_iemk_message or direction.n3_eventlog:
+        direction.amd_message = "Ошибка- отправлен ранее"
+        direction.received_by_rmq = True
+        direction.save()
+        return Response({"patient": None})
+
+    result = {"directionId": direction.pk}
+    direction.received_by_rmq = True
+    direction.save()
+    slog.Log(key=direction.pk, type=60029, body=f"получено очередью RMQ {direction.pk}").save()
+    return Response(result)
+
+
+@api_view(['POST'])
 def result_rmis_sent_direction(request):
     token = request.META.get("HTTP_AUTHORIZATION")
     token = token.replace("Bearer ", "")
@@ -143,6 +176,34 @@ def result_rmis_sent_direction(request):
         direction.rmis_number = rmis_direction
         direction.result_rmis_send = True
         direction.amd_message = ""
+        direction.save()
+
+    return Response({"ok": True})
+
+
+@api_view(['POST'])
+def result_n3_sent_direction(request):
+    token = request.META.get("HTTP_AUTHORIZATION")
+    token = token.replace("Bearer ", "")
+    if not token:
+        return Response({"message": "token is empty"})
+    token_is_not_valid = False
+    try:
+        app = Application.objects.filter(active=True, key=token).first()
+        if not app:
+            token_is_not_valid = True
+    except:
+        token_is_not_valid = True
+
+    if token_is_not_valid:
+        return Response({"message": "token is not valid"})
+
+    data = json.loads(request.body)
+    direction_id = data.get("directionId")
+    message = data.get("message")
+    direction = Napravleniya.objects.filter(pk=direction_id).first()
+    if message:
+        direction.n3_iemk_message = message
         direction.save()
 
     return Response({"ok": True})
