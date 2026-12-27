@@ -3,9 +3,7 @@ from directory.models import Researches
 
 
 class Command(BaseCommand):
-    help = (
-        "Прописать всем услугам cda_template_file, например path/cda_v5.xml. "
-    )
+    help = "Прописать всем услугам cda_template_file, например path/cda_v5.xml. "
 
     def add_arguments(self, parser):
         parser.add_argument("template_name", type=str, help='Путь шаблона, например "path/cda_v5.xml"')
