@@ -303,6 +303,12 @@ export const validateSnils = (
   } else if (snils.length !== 11) {
     errors.code = 3;
     errors.message = 'СНИЛС может состоять только из 11 цифр';
+  } else if (snils === '00000000000' || snils.slice(0, 9) === '000000000') {
+    errors.code = 4;
+    errors.message = 'Неправильное контрольное число';
+  } else if (parseInt(snils.slice(0, 9), 10) <= 1001998) {
+    // По правилам ПФР контрольное число проверяется только для номеров больше 001-001-998.
+    result = true;
   } else {
     let sum = 0;
     for (let i = 0; i < 9; i++) {
