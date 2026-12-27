@@ -49,18 +49,27 @@
               </div>
             </div>
             <div class="col-xs-6">
-              <div class="input-group treeselect-noborder-left filter-row--first">
-                <span class="input-group-addon">Врач</span>
-                <Treeselect
-                  v-model="filters.doctorId"
-                  :multiple="false"
-                  :disable-branch-nodes="true"
-                  :options="doctors"
-                  placeholder="Все"
-                  :clearable="false"
-                  class="treeselect-wide"
-                  :append-to-body="true"
-                />
+              <div class="filter-doctor-row">
+                <div class="input-group treeselect-noborder-left filter-doctor-row__select">
+                  <span class="input-group-addon">Врач</span>
+                  <Treeselect
+                    v-model="filters.doctorId"
+                    :multiple="false"
+                    :disable-branch-nodes="true"
+                    :options="doctors"
+                    placeholder="Все"
+                    :clearable="false"
+                    class="treeselect-wide"
+                    :append-to-body="true"
+                  />
+                </div>
+                <label class="status-filter filter-doctor-row__sign">
+                  <input
+                    v-model="signFromMo"
+                    type="checkbox"
+                  >
+                  Подписать от МО
+                </label>
               </div>
               <div class="filter-row__right">
                 <div class="status-filters">
@@ -107,6 +116,44 @@
       v-else-if="searched"
       class="data"
     >
+      <div
+        v-if="moSignMode"
+        class="mo-sign-bar"
+      >
+        <div
+          v-if="!hasCP"
+          class="mo-sign-bar__status"
+        >
+          Плагин CSP не настроен
+        </div>
+        <select
+          v-else-if="certificatesDisplay.length > 0"
+          v-model="selectedCertificate"
+          class="form-control mo-sign-bar__cert"
+        >
+          <option
+            v-for="certificate in certificatesDisplay"
+            :key="certificate.thumbprint"
+            :value="certificate.thumbprint"
+          >
+            {{ certificate.name }}
+          </option>
+        </select>
+        <div
+          v-else
+          class="mo-sign-bar__status"
+        >
+          Нет сертификатов
+        </div>
+        <button
+          type="button"
+          class="btn btn-default btn-primary-nb"
+          :disabled="!hasAnyChecked || !selectedCertificate || signingProcess.progress"
+          @click="listSign"
+        >
+          Подписать списком
+        </button>
+      </div>
       <table class="table table-bordered table-condensed table-hover table-list">
         <colgroup>
           <col>
@@ -118,6 +165,10 @@
           <col width="105">
           <col width="14%">
           <col>
+          <col
+            v-if="moSignMode"
+            width="25"
+          >
         </colgroup>
         <thead>
           <tr>
@@ -156,6 +207,21 @@
               Статус
               <i :class="sortIcon('status')" />
             </th>
+            <td
+              v-if="moSignMode"
+              :key="`check_${globalCheckStatus}`"
+              class="x-cell"
+            >
+              <label
+                v-if="hasToCheck"
+                @click.prevent="toggleGlobalCheck"
+              >
+                <input
+                  type="checkbox"
+                  :checked="globalCheckStatus"
+                >
+              </label>
+            </td>
           </tr>
         </thead>
         <tbody>
@@ -199,6 +265,11 @@
             <td :class="statusCellClass(row.status)">
               <div class="status-cell">
                 <span class="status-cell__label">
+                  <i
+                    v-if="row.doctorSignedCda"
+                    class="fa fa-file-signature doctor-cda-sign"
+                    title="CDA подписан врачом"
+                  />
                   <span
                     v-if="row.cito && !row.hidden"
                     class="cito-badge"
@@ -225,10 +296,21 @@
                 </button>
               </div>
             </td>
+            <td
+              v-if="moSignMode"
+              class="x-cell"
+            >
+              <label v-if="canCheckRow(row)">
+                <input
+                  v-model="row.checked"
+                  type="checkbox"
+                >
+              </label>
+            </td>
           </tr>
           <tr v-if="rows.length === 0">
             <td
-              colspan="9"
+              :colspan="moSignMode ? 10 : 9"
               class="text-center"
             >
               нет данных
@@ -240,12 +322,73 @@
         Найдено записей: <strong>{{ total }}</strong>
       </div>
     </div>
+
+    <div
+      v-if="signingProcess.active"
+      class="signing-root"
+    >
+      <div class="signing-inner">
+        <div class="signing-header">
+          Создание подписей как Медицинская организация
+          <i
+            v-if="signingProcess.progress"
+            class="fa fa-spinner"
+          />
+          <i
+            v-else
+            class="fa fa-check"
+          />
+        </div>
+        <ProgressBar
+          size="large"
+          :val="signPercent"
+          :text="signProgressText"
+          bar-transition="all 0.1s linear"
+          text-position="bottom"
+          text-align="left"
+          :font-size="14"
+          text-fg-color="#fff"
+          bar-color="#049372"
+        />
+        <button
+          type="button"
+          class="btn btn-default btn-primary-nb"
+          :disabled="signingProcess.progress"
+          @click="closeSigning"
+        >
+          Закрыть и перезагрузить список
+        </button>
+        <table class="table table-condensed table-bordered">
+          <thead>
+            <tr>
+              <th>Направление</th>
+              <th>Документ</th>
+              <th>Статус</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in signingProcess.log"
+              :key="`${item.direction}_${item.type}`"
+              :class="item.status ? 'tr-ok' : 'tr-error'"
+            >
+              <td>{{ item.direction }}</td>
+              <td>{{ item.type }}</td>
+              <td :class="item.status ? 'm-ok' : 'm-error'">
+                {{ item.status ? 'ОК' : 'ОШИБКА' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import {
   computed,
+  getCurrentInstance,
   onMounted,
   ref,
   watch,
@@ -253,10 +396,20 @@ import {
 import moment from 'moment';
 import Treeselect from '@riophae/vue-treeselect';
 import '@riophae/vue-treeselect/dist/vue-treeselect.css';
+import ProgressBar from 'vue-simple-progress';
+import {
+  createDetachedSignature,
+  createHash,
+  getCertificate,
+  getSystemInfo,
+  getUserCertificates,
+} from 'crypto-pro';
 
 import DateRange from '@/ui-cards/DateRange.vue';
 import api from '@/api';
 import useNotify from '@/hooks/useNotify';
+import { useStore } from '@/store';
+import { convertSubjectNameToCertObject, convertSubjectNameToTitle, subjectNameHasOGRN } from '@/utils';
 
 interface FilterOption {
   id: number;
@@ -277,6 +430,22 @@ interface JournalRow {
   hidden: boolean;
   canHide: boolean;
   canCancelAccept?: boolean;
+  totallySigned?: boolean;
+  hasSnils?: boolean;
+  doctorSignedCda?: boolean;
+  checked?: boolean;
+}
+
+interface SignCertificate {
+  thumbprint: string;
+  name: string;
+  subjectName: string;
+}
+
+interface SignLogItem {
+  direction: number;
+  type: string;
+  status: boolean;
 }
 
 type SortField = 'created' | 'accepted' | 'confirmed' | 'status';
@@ -296,9 +465,15 @@ const getDefaultDateRange = (): [string, string] => {
 };
 
 const notify = useNotify();
+const store = useStore();
+const root = getCurrentInstance()?.proxy?.$root as {
+  $dialog: { confirm: (message: string) => Promise<unknown> };
+} | undefined;
+const MO_SIGN_ROLE = 'Медицинская организация';
 
 const maxPeriodDays = ref(40);
 const selectedStatuses = ref<string[]>([]);
+const signFromMo = ref(false);
 const dateRange = ref<[string, string]>(getDefaultDateRange());
 const filters = ref({
   hospitalId: -1,
@@ -315,11 +490,23 @@ const sortDir = ref<SortDir>('desc');
 const searched = ref(false);
 const loading = ref(false);
 const togglingId = ref<number | null>(null);
+const hasCP = ref(false);
+const certificates = ref<Array<{ thumbprint: string; subjectName: string }>>([]);
+const selectedCertificate = ref<string | null>(null);
+const signingProcess = ref({
+  active: false,
+  progress: false,
+  totalDocuments: 0,
+  currentDocument: 0,
+  currentOperation: '',
+  log: [] as SignLogItem[],
+});
 
 interface SearchPayload {
   hospitalId: number;
   doctorId: number;
   statuses: string[];
+  signFromMo?: boolean;
   directionNumber?: number;
   dateFrom?: string;
   dateTo?: string;
@@ -327,6 +514,61 @@ interface SearchPayload {
 }
 
 const searchPayload = ref<SearchPayload | null>(null);
+
+const moSignMode = computed(() => Boolean(searchPayload.value?.signFromMo));
+
+const canCheckRow = (row: JournalRow) => Boolean(row.hasSnils && !row.totallySigned);
+
+const selectableRows = computed(() => rows.value.filter(canCheckRow));
+
+const hasAnyChecked = computed(() => selectableRows.value.some(row => row.checked));
+
+const rowsChecked = computed(() => selectableRows.value.filter(row => row.checked));
+
+const globalCheckStatus = computed(() => (
+  selectableRows.value.length > 0 && selectableRows.value.every(row => row.checked)
+));
+
+const hasToCheck = computed(() => selectableRows.value.length > 0);
+
+const certificatesDisplay = computed((): SignCertificate[] => certificates.value
+  .filter((certificate) => {
+    const certObject = convertSubjectNameToCertObject(certificate.subjectName);
+    return Boolean(certObject.OGRN || certObject['ОГРН']);
+  })
+  .map(certificate => ({
+    thumbprint: certificate.thumbprint,
+    name: convertSubjectNameToTitle(null, certificate.subjectName),
+    subjectName: certificate.subjectName,
+  })));
+
+const selectedCertificateObject = computed(() => (
+  certificates.value.find(certificate => certificate.thumbprint === selectedCertificate.value) || null
+));
+
+const noOGRN = computed(() => {
+  if (!selectedCertificateObject.value) {
+    return false;
+  }
+  return !subjectNameHasOGRN(null, selectedCertificateObject.value.subjectName);
+});
+
+const signPercent = computed(() => {
+  if (!signingProcess.value.totalDocuments) {
+    return 0;
+  }
+  return Math.ceil((signingProcess.value.currentDocument / signingProcess.value.totalDocuments) * 1000) / 10;
+});
+
+const signProgressText = computed(() => {
+  const current = signingProcess.value.currentDocument;
+  const documentTotal = signingProcess.value.totalDocuments;
+  return `${signPercent.value}% – ${current}/${documentTotal} ${signingProcess.value.currentOperation}`;
+});
+
+const canSignAsMo = computed(() => (
+  (store.getters.user_data?.eds_allowed_sign || []).includes(MO_SIGN_ROLE)
+));
 
 const parsedDirectionNumber = computed((): number | null | false => {
   const raw = directionNumber.value.trim();
@@ -452,7 +694,7 @@ const load = async () => {
     }
 
     applyFilterOptions(response);
-    rows.value = response.rows || [];
+    rows.value = (response.rows || []).map((row: JournalRow) => ({ ...row, checked: false }));
     total.value = response.total || 0;
     searched.value = true;
   } catch (error) {
@@ -493,6 +735,7 @@ const search = () => {
     hospitalId: filters.value.hospitalId,
     doctorId: filters.value.doctorId,
     statuses: [...selectedStatuses.value],
+    signFromMo: signFromMo.value,
   };
   if (searchByNumber) {
     payload.directionNumber = directionPk;
@@ -510,6 +753,152 @@ const search = () => {
   load();
 };
 
+const toggleGlobalCheck = () => {
+  const newStatus = !globalCheckStatus.value;
+  rows.value = rows.value.map(row => ({
+    ...row,
+    checked: newStatus && canCheckRow(row),
+  }));
+};
+
+const loadEdsCertificates = async () => {
+  try {
+    await getSystemInfo();
+    hasCP.value = true;
+    try {
+      certificates.value = await getUserCertificates();
+    } catch (error) {
+      certificates.value = [];
+      // eslint-disable-next-line no-console
+      console.error(error);
+    }
+  } catch (error) {
+    hasCP.value = false;
+    certificates.value = [];
+    // eslint-disable-next-line no-console
+    console.error(error);
+  }
+};
+
+const closeSigning = async () => {
+  signingProcess.value.active = false;
+  signingProcess.value.progress = false;
+  signingProcess.value.currentOperation = '';
+  await load();
+};
+
+const listSign = async () => {
+  if (!canSignAsMo.value) {
+    notify.error('Нет роли для подписи от медицинской организации');
+    return;
+  }
+  if (!selectedCertificate.value) {
+    notify.error('Не выбран сертификат');
+    return;
+  }
+  if (noOGRN.value) {
+    notify.error('Отсутствует ОГРН в сертификате');
+    return;
+  }
+  if (!hasAnyChecked.value || signingProcess.value.active) {
+    return;
+  }
+  try {
+    await root?.$dialog.confirm(`Подтвердите подпись всех выбранных документов как "${MO_SIGN_ROLE}"`);
+  } catch (error) {
+    return;
+  }
+
+  signingProcess.value = {
+    active: true,
+    progress: true,
+    totalDocuments: 0,
+    currentDocument: 0,
+    currentOperation: '',
+    log: [],
+  };
+
+  const certificate = await getCertificate(selectedCertificate.value);
+
+  for (const row of rowsChecked.value) {
+    try {
+      signingProcess.value.currentOperation = `${row.id} получение документов`;
+      const response = await api('/directions/eds/documents', { pk: row.id });
+      if (response.error || !response.documents) {
+        notify.error(response.message || `Ошибка подписи ${row.id}`);
+        signingProcess.value.totalDocuments += 1;
+        signingProcess.value.log.push({
+          direction: row.id,
+          type: '???',
+          status: false,
+        });
+        signingProcess.value.currentDocument += 1;
+        continue;
+      }
+
+      signingProcess.value.totalDocuments += response.documents.length;
+
+      for (const document of response.documents) {
+        if (document.signatures?.[MO_SIGN_ROLE]) {
+          signingProcess.value.currentDocument += 1;
+          continue;
+        }
+        const docTitle = `${row.id} ${document.type}`;
+        const docToLog: SignLogItem = {
+          direction: row.id,
+          type: document.type,
+          status: false,
+        };
+        try {
+          let body = document.fileContent;
+          if (document.type === 'PDF') {
+            body = Uint8Array.from(atob(body), (char: string) => char.charCodeAt(0));
+          }
+          const bodyEncoded = typeof body === 'string' ? body : new Uint8Array(body);
+          signingProcess.value.currentOperation = `${docTitle} создание подписи`;
+          const hash = await createHash(bodyEncoded);
+          const sign = await createDetachedSignature(selectedCertificate.value, hash);
+          signingProcess.value.currentOperation = `${docTitle} отправка подписи`;
+          const signResponse = await api('/directions/eds/add-sign', {
+            pk: document.pk,
+            sign,
+            mode: MO_SIGN_ROLE,
+            certThumbprint: selectedCertificate.value,
+            certDetails: certificate ? {
+              subjectName: certificate.subjectName,
+              validFrom: certificate.validFrom,
+              validTo: certificate.validTo,
+            } : null,
+          });
+          if (signResponse.ok) {
+            docToLog.status = true;
+          }
+        } catch (error) {
+          notify.error('Ошибка создания подписи!');
+          // eslint-disable-next-line no-console
+          console.error(error);
+        }
+        signingProcess.value.log.push(docToLog);
+        signingProcess.value.currentDocument += 1;
+      }
+    } catch (error) {
+      notify.error(`Ошибка подписи ${row.id}`);
+      signingProcess.value.totalDocuments += 1;
+      signingProcess.value.currentDocument += 1;
+      signingProcess.value.log.push({
+        direction: row.id,
+        type: '???',
+        status: false,
+      });
+      // eslint-disable-next-line no-console
+      console.error(error);
+    }
+  }
+
+  signingProcess.value.progress = false;
+  signingProcess.value.currentOperation = '';
+};
+
 const toggleSort = (field: SortField) => {
   if (sortBy.value === field) {
     sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
@@ -524,6 +913,7 @@ const toggleSort = (field: SortField) => {
 
 const resetFilters = () => {
   selectedStatuses.value = [];
+  signFromMo.value = false;
   dateRange.value = getDefaultDateRange();
   patientQuery.value = '';
   directionNumber.value = '';
@@ -585,6 +975,16 @@ const toggleRequestCancel = async (row: JournalRow) => {
   }
 };
 
+watch(certificatesDisplay, (list) => {
+  if (!list.length) {
+    selectedCertificate.value = null;
+    return;
+  }
+  if (!list.some(certificate => certificate.thumbprint === selectedCertificate.value)) {
+    selectedCertificate.value = list[0].thumbprint;
+  }
+});
+
 watch(dateRange, () => {
   clampDateRange();
 }, { deep: true });
@@ -598,6 +998,7 @@ watch(() => filters.value.hospitalId, (newHospitalId, oldHospitalId) => {
 
 onMounted(() => {
   loadOptions();
+  loadEdsCertificates();
 });
 </script>
 
@@ -786,6 +1187,29 @@ $filter-label-width: 82px;
   }
 }
 
+.filter-doctor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 4px;
+
+  &__select {
+    flex: 0 0 50%;
+    width: 50%;
+    max-width: 50%;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+
+  &__sign {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+  }
+}
+
 .filter-row {
   &--first {
     margin-bottom: 4px;
@@ -951,6 +1375,11 @@ $filter-label-width: 82px;
   background-color: #fff8f0;
 }
 
+.doctor-cda-sign {
+  margin-right: 4px;
+  color: #049372;
+}
+
 .cito-badge {
   display: inline-block;
   margin-right: 4px;
@@ -961,5 +1390,80 @@ $filter-label-width: 82px;
   font-size: 10px;
   font-weight: 700;
   vertical-align: middle;
+}
+
+.mo-sign-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 4px;
+
+  &__cert {
+    max-width: 520px;
+    height: 34px;
+  }
+
+  &__status {
+    color: #cf3a24;
+    white-space: nowrap;
+  }
+}
+
+.signing-root {
+  position: fixed;
+  width: 100%;
+  height: 100%;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.8);
+  z-index: 100000;
+}
+
+.signing-inner {
+  margin: 0 auto;
+  max-width: 1200px;
+  width: 100%;
+  padding: 50px 10px;
+  height: 100%;
+  overflow-y: auto;
+
+  .btn {
+    width: auto !important;
+    margin: 10px auto 20px auto !important;
+    display: block;
+  }
+
+  .table {
+    background: #fff;
+  }
+}
+
+.signing-header {
+  text-align: center;
+  margin-bottom: 10px;
+  color: #fff;
+  font-size: 20px;
+  font-weight: bold;
+}
+
+.tr-ok {
+  background-color: rgba(#049372, 0.1);
+}
+
+.tr-error {
+  background-color: rgba(#930425, 0.1);
+}
+
+.m-ok {
+  font-weight: bold;
+  color: #049372;
+}
+
+.m-error {
+  font-weight: bold;
+  color: #930425;
 }
 </style>

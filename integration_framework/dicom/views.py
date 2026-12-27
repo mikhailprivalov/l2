@@ -168,6 +168,7 @@ def dcm_order_create(request):
     else:
         service_pk = Researches.objects.filter(hide=False, nsi_id=fsidi_code, code__icontains=nmu_code).first().pk
     operator_created_id = order_data.get("operatorCreatedId")
+
     if not operator_created_id:
         return Response({"ok": False, "message": "Не указан id-оператора"})
     doc_profile = DoctorProfile.get_by_operator_created_id(operator_created_id)
