@@ -2467,3 +2467,131 @@ def get_epid_slave_directions_by_period(d_start, d_end, slave_research_id):
         )
         rows = namedtuplefetchall(cursor)
     return rows
+
+
+def gistology_report_sql(d_start, d_end):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            WITH studies AS (
+                SELECT
+                    directions_issledovaniya.id AS iss_id,
+                    directions_issledovaniya.time_confirmation,
+                    directory_researches.title AS research_title,
+                    clients_card.id AS card_id,
+                    clients_individual.id AS individual_id,
+                    btrim(concat_ws(' ', clients_individual.family, clients_individual.name, clients_individual.patronymic)) AS patient_fio,
+                    to_char(clients_individual.birthday, 'DD.MM.YYYY') AS patient_birthday,
+                    to_char(directions_issledovaniya.time_confirmation AT TIME ZONE %(tz)s, 'DD.MM.YYYY') AS date_confirm
+                FROM directions_issledovaniya
+                INNER JOIN directory_researches
+                    ON directory_researches.id = directions_issledovaniya.research_id
+                INNER JOIN directions_napravleniya
+                    ON directions_napravleniya.id = directions_issledovaniya.napravleniye_id
+                LEFT JOIN clients_card
+                    ON clients_card.id = directions_napravleniya.client_id
+                LEFT JOIN clients_individual
+                    ON clients_individual.id = clients_card.individual_id
+                WHERE directory_researches.is_gistology = TRUE
+                    AND directions_issledovaniya.cancel = FALSE
+                    AND directions_napravleniya.cancel = FALSE
+                    AND directions_issledovaniya.time_confirmation IS NOT NULL
+                    AND directions_issledovaniya.time_confirmation AT TIME ZONE %(tz)s BETWEEN %(d_start)s AND %(d_end)s
+                    AND lower(directory_researches.title) <> 'вскрытие'
+            ),
+            protocol_fields AS (
+                SELECT
+                    directions_paraclinicresult.issledovaniye_id,
+                    directions_paraclinicresult.field_id,
+                    COALESCE(cda_field.code, cda_group.code) AS cda_code,
+                    directions_paraclinicresult.value,
+                    directions_paraclinicresult.value_json,
+                    COALESCE(directions_paraclinicresult.field_type, directory_paraclinicinputfield.field_type) AS field_type
+                FROM directions_paraclinicresult
+                INNER JOIN studies
+                    ON studies.iss_id = directions_paraclinicresult.issledovaniye_id
+                INNER JOIN directory_paraclinicinputfield
+                    ON directory_paraclinicinputfield.id = directions_paraclinicresult.field_id
+                INNER JOIN directory_paraclinicinputgroups
+                    ON directory_paraclinicinputgroups.id = directory_paraclinicinputfield.group_id
+                LEFT JOIN external_system_cdafields AS cda_field
+                    ON cda_field.id = directory_paraclinicinputfield.cda_option_id
+                LEFT JOIN external_system_cdafields AS cda_group
+                    ON cda_group.id = directory_paraclinicinputgroups.cda_option_id
+                WHERE COALESCE(cda_field.code, cda_group.code) IN (18, 20, 21)
+            ),
+            snils_card AS (
+                SELECT DISTINCT ON (clients_carddocusage.card_id)
+                    clients_carddocusage.card_id,
+                    clients_document.number
+                FROM clients_carddocusage
+                INNER JOIN clients_document
+                    ON clients_document.id = clients_carddocusage.document_id
+                INNER JOIN clients_documenttype
+                    ON clients_documenttype.id = clients_document.document_type_id
+                WHERE clients_documenttype.title = 'СНИЛС'
+                    AND clients_document.is_active = TRUE
+                ORDER BY clients_carddocusage.card_id, clients_document.id DESC
+            ),
+            snils_individual AS (
+                SELECT DISTINCT ON (clients_document.individual_id)
+                    clients_document.individual_id,
+                    clients_document.number
+                FROM clients_document
+                INNER JOIN clients_documenttype
+                    ON clients_documenttype.id = clients_document.document_type_id
+                WHERE clients_documenttype.title = 'СНИЛС'
+                    AND clients_document.is_active = TRUE
+                ORDER BY clients_document.individual_id, clients_document.id DESC
+            )
+            SELECT
+                studies.patient_fio,
+                studies.patient_birthday,
+                replace(replace(COALESCE(snils_card.number, snils_individual.number, ''), '-', ''), ' ', '') AS snils,
+                studies.date_confirm,
+                studies.research_title,
+                objects.value AS objects_value,
+                objects.value_json AS objects_json,
+                objects.field_type AS objects_type,
+                stains.value AS stains_value,
+                stains.value_json AS stains_json,
+                stains.field_type AS stains_type,
+                complexity.value AS complexity_value,
+                complexity.value_json AS complexity_json,
+                complexity.field_type AS complexity_type
+            FROM studies
+            LEFT JOIN snils_card
+                ON snils_card.card_id = studies.card_id
+            LEFT JOIN snils_individual
+                ON snils_individual.individual_id = studies.individual_id
+            LEFT JOIN LATERAL (
+                SELECT protocol_fields.value, protocol_fields.value_json, protocol_fields.field_type
+                FROM protocol_fields
+                WHERE protocol_fields.issledovaniye_id = studies.iss_id
+                    AND protocol_fields.cda_code = 20
+                ORDER BY CASE WHEN btrim(COALESCE(protocol_fields.value, '')) = '' THEN 1 ELSE 0 END, protocol_fields.field_id
+                LIMIT 1
+            ) AS objects ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT protocol_fields.value, protocol_fields.value_json, protocol_fields.field_type
+                FROM protocol_fields
+                WHERE protocol_fields.issledovaniye_id = studies.iss_id
+                    AND protocol_fields.cda_code = 21
+                ORDER BY CASE WHEN btrim(COALESCE(protocol_fields.value, '')) = '' THEN 1 ELSE 0 END, protocol_fields.field_id
+                LIMIT 1
+            ) AS stains ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT protocol_fields.value, protocol_fields.value_json, protocol_fields.field_type
+                FROM protocol_fields
+                WHERE protocol_fields.issledovaniye_id = studies.iss_id
+                    AND protocol_fields.cda_code = 18
+                ORDER BY CASE WHEN btrim(COALESCE(protocol_fields.value, '')) = '' THEN 1 ELSE 0 END, protocol_fields.field_id
+                LIMIT 1
+            ) AS complexity ON TRUE
+            ORDER BY studies.time_confirmation, studies.iss_id
+            """,
+            params={"d_start": d_start, "d_end": d_end, "tz": TIME_ZONE},
+        )
+        rows = namedtuplefetchall(cursor)
+    return rows
+

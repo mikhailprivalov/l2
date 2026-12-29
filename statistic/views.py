@@ -758,6 +758,13 @@ def statistic_xls(request):
     elif tp == "bak-services":
         return bak_services.bak_services_xls(request_data, response, tr)
     elif tp == "gistology":
+        if not request.user.is_superuser:
+            return JsonResponse({"error": "access denied"}, status=403)
+        if date_start_o and date_end_o:
+            gistology_start = datetime.datetime.strptime(date_start_o, "%d.%m.%Y")
+            gistology_end = datetime.datetime.strptime(date_end_o, "%d.%m.%Y")
+            if abs((gistology_end - gistology_start).days) > 368:
+                return JsonResponse({"error": "period max - 368 days"})
         return gistology.gistology_xls(request_data, response, tr)
 
     elif tp == "statistics-onco":

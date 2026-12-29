@@ -3,19 +3,11 @@ import json
 import re
 
 import openpyxl
-from django.db.models import Prefetch
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
-from clients.models import CardDocUsage, Document
-from directions.models import Issledovaniya, ParaclinicResult
-from laboratory.utils import replace_tz, strfdatetime
+from statistic.sql_func import gistology_report_sql
 
-AUTOPSY_TITLE = "вскрытие"
-OBJECTS_TITLE = "количество объектов"
-PIPELINE_MARK = "проводку взято"
-STAIN_MARK = "окраск"
-COMPLEXITY_MARK = "категория сложности"
 NSI_FIELD_TYPES = {28, 32, 33, 34}
 TABLE_FIELD_TYPE = 27
 COLUMNS = (
@@ -30,14 +22,10 @@ COLUMNS = (
 )
 
 
-def normalize_title(value):
-    return re.sub(r"\s+", " ", (value or "").strip().lower())
-
-
 def parse_json(value):
     if isinstance(value, (dict, list)):
         return value
-    text = (value or "").strip()
+    text = (value or "").strip() if isinstance(value, str) or value is None else str(value).strip()
     if not text:
         return None
     try:
@@ -74,134 +62,33 @@ def table_stains(value):
     return ", ".join(names)
 
 
-def result_text(result):
-    field_type = result.get_field_type()
+def field_text(value, value_json, field_type):
     if field_type == TABLE_FIELD_TYPE:
-        return table_stains(result.value)
+        return table_stains(value)
     if field_type in NSI_FIELD_TYPES:
-        data = parse_json(result.value_json) or parse_json(result.value)
+        data = parse_json(value_json) or parse_json(value)
         if isinstance(data, dict):
             return (data.get("title") or data.get("code") or "").strip()
-    return (result.value or "").strip()
-
-
-def field_title(result):
-    if result.field_id and result.field:
-        return result.field.title or ""
-    return ""
-
-
-def pick_field_value(results, matcher):
-    empty = ""
-    for result in results:
-        if not matcher(normalize_title(field_title(result))):
-            continue
-        value = result_text(result)
-        if value:
-            return value
-        empty = value
-    return empty
-
-
-def objects_value(results):
-    pipeline = pick_field_value(results, lambda title: PIPELINE_MARK in title)
-    if pipeline:
-        return pipeline
-    return pick_field_value(results, lambda title: OBJECTS_TITLE in title)
-
-
-def stains_value(results):
-    return pick_field_value(results, lambda title: STAIN_MARK in title)
-
-
-def complexity_value(results):
-    return pick_field_value(results, lambda title: COMPLEXITY_MARK in title)
-
-
-def clean_snils(value):
-    return (value or "").replace("-", "").replace(" ", "")
-
-
-def snils_by_cards(cards):
-    card_ids = [card.pk for card in cards if card]
-    individual_ids = [card.individual_id for card in cards if card and card.individual_id]
-    by_card = {}
-    if card_ids:
-        usages = CardDocUsage.objects.filter(
-            card_id__in=card_ids,
-            document__document_type__title="СНИЛС",
-            document__is_active=True,
-        ).select_related("document")
-        for usage in usages:
-            by_card[usage.card_id] = clean_snils(usage.document.number)
-    by_individual = {}
-    missing_individuals = [individual_id for individual_id in individual_ids if individual_id]
-    if missing_individuals:
-        documents = Document.objects.filter(
-            individual_id__in=missing_individuals,
-            document_type__title="СНИЛС",
-            is_active=True,
-        ).order_by("individual_id", "-id")
-        for document in documents:
-            by_individual.setdefault(document.individual_id, clean_snils(document.number))
-    result = {}
-    for card in cards:
-        if not card:
-            continue
-        result[card.pk] = by_card.get(card.pk) or by_individual.get(card.individual_id) or ""
-    return result
-
-
-def patient_fio(card):
-    if card and card.individual:
-        return card.individual.fio()
-    return ""
-
-
-def patient_birthday(card):
-    if card and card.individual and card.individual.birthday:
-        return card.individual.bd()
-    return ""
+    return (value or "").strip()
 
 
 def gistology_rows(date_start, date_end):
     start_raw = datetime.datetime.strptime(date_start, "%d.%m.%Y")
     end_raw = datetime.datetime.strptime(date_end, "%d.%m.%Y")
-    start_date = replace_tz(datetime.datetime.combine(start_raw, datetime.time.min))
-    end_date = replace_tz(datetime.datetime.combine(end_raw, datetime.time.max))
-    studies = (
-        Issledovaniya.objects.filter(
-            research__is_gistology=True,
-            cancel=False,
-            napravleniye__cancel=False,
-            time_confirmation__gte=start_date,
-            time_confirmation__lte=end_date,
-        )
-        .exclude(research__title__iexact=AUTOPSY_TITLE)
-        .select_related("research", "napravleniye__client__individual")
-        .prefetch_related(Prefetch("paraclinicresult_set", queryset=ParaclinicResult.objects.select_related("field")))
-        .order_by("time_confirmation", "id")
-    )
-    cards = []
-    prepared = []
-    for study in studies:
-        card = study.napravleniye.client if study.napravleniye_id else None
-        if card:
-            cards.append(card)
-        prepared.append((study, card, list(study.paraclinicresult_set.all())))
-    snils_map = snils_by_cards(cards)
+    start_date = datetime.datetime.combine(start_raw, datetime.time.min)
+    end_date = datetime.datetime.combine(end_raw, datetime.time.max)
     rows = []
-    for study, card, results in prepared:
+    for row in gistology_report_sql(start_date, end_date):
         rows.append(
             (
-                patient_fio(card),
-                patient_birthday(card),
-                snils_map.get(card.pk, "") if card else "",
-                strfdatetime(study.time_confirmation, "%d.%m.%Y"),
-                study.research.title if study.research_id else "",
-                objects_value(results),
-                stains_value(results),
-                complexity_value(results),
+                row.patient_fio or "",
+                row.patient_birthday or "",
+                row.snils or "",
+                row.date_confirm or "",
+                row.research_title or "",
+                field_text(row.objects_value, row.objects_json, row.objects_type),
+                field_text(row.stains_value, row.stains_json, row.stains_type),
+                field_text(row.complexity_value, row.complexity_json, row.complexity_type),
             )
         )
     return rows
