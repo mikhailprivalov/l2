@@ -449,8 +449,9 @@ TYPE_COMPANY_SET_DIRECTION_PDF = ""
 CPP_SEND_PROTOCOL_ID = -1
 CPP_TEMPLATE_XML_DIRECTORY = ""
 CDA_TEMPLATE_XML_DIRECTORY = ""
-# True: CDA из шаблона услуги не собирается, если у подтвердившего врача
-# или у больницы, в которой создано направление, не включён can_send_egisz.
+# True: CDA для ЭЦП формируется только если у подтвердившего врача
+# и у больницы-создателя направления включён can_send_egisz.
+# Если признаков нет, на подпись отдаётся только PDF, без ошибки CDA.
 # Переопределение: CDA_CHECK_CAN_SEND_EGISZ = True в laboratory/local_settings.py
 CDA_CHECK_CAN_SEND_EGISZ = False
 IDGTL_KEY = ""
