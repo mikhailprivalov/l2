@@ -807,6 +807,13 @@ const STATS_CATEGORIES = {
         unlimitPeriod: true,
         url: '/statistic/xls?type=bak-services&research=<research>&date-start=<date-start>&date-end=<date-end>',
       },
+      gistology: {
+        groups: ['Просмотр статистики'],
+        title: 'Гистология',
+        params: [PARAMS_TYPES.DATE_RANGE],
+        unlimitPeriod: true,
+        url: '/statistic/xls?type=gistology&date-start=<date-start>&date-end=<date-end>',
+      },
     },
   },
   covid19: {
