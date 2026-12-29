@@ -63,13 +63,19 @@
                     :append-to-body="true"
                   />
                 </div>
-                <label class="status-filter filter-doctor-row__sign">
-                  <input
-                    v-model="signFromMo"
-                    type="checkbox"
-                  >
-                  Подписать от МО
-                </label>
+                <div class="input-group treeselect-noborder-left filter-doctor-row__sign">
+                  <span class="input-group-addon">Подпись МО</span>
+                  <Treeselect
+                    v-model="moSignFilter"
+                    :multiple="false"
+                    :disable-branch-nodes="true"
+                    :options="moSignOptions"
+                    placeholder="Не использовать"
+                    :clearable="false"
+                    class="treeselect-wide"
+                    :append-to-body="true"
+                  />
+                </div>
               </div>
               <div class="filter-row__right">
                 <div class="status-filters">
@@ -265,11 +271,6 @@
             <td :class="statusCellClass(row.status)">
               <div class="status-cell">
                 <span class="status-cell__label">
-                  <i
-                    v-if="row.doctorSignedCda"
-                    class="fa fa-file-signature doctor-cda-sign"
-                    title="CDA подписан врачом"
-                  />
                   <span
                     v-if="row.cito && !row.hidden"
                     class="cito-badge"
@@ -432,7 +433,6 @@ interface JournalRow {
   canCancelAccept?: boolean;
   totallySigned?: boolean;
   hasSnils?: boolean;
-  doctorSignedCda?: boolean;
   checked?: boolean;
 }
 
@@ -470,10 +470,15 @@ const root = getCurrentInstance()?.proxy?.$root as {
   $dialog: { confirm: (message: string) => Promise<unknown> };
 } | undefined;
 const MO_SIGN_ROLE = 'Медицинская организация';
+const moSignOptions = [
+  { id: 'none', label: 'Не использовать' },
+  { id: 'required', label: 'Требуется' },
+  { id: 'signed', label: 'Подписаны' },
+];
 
 const maxPeriodDays = ref(40);
 const selectedStatuses = ref<string[]>([]);
-const signFromMo = ref(false);
+const moSignFilter = ref('none');
 const dateRange = ref<[string, string]>(getDefaultDateRange());
 const filters = ref({
   hospitalId: -1,
@@ -506,7 +511,7 @@ interface SearchPayload {
   hospitalId: number;
   doctorId: number;
   statuses: string[];
-  signFromMo?: boolean;
+  moSignFilter?: 'required' | 'signed';
   directionNumber?: number;
   dateFrom?: string;
   dateTo?: string;
@@ -515,7 +520,7 @@ interface SearchPayload {
 
 const searchPayload = ref<SearchPayload | null>(null);
 
-const moSignMode = computed(() => Boolean(searchPayload.value?.signFromMo));
+const moSignMode = computed(() => searchPayload.value?.moSignFilter === 'required');
 
 const canCheckRow = (row: JournalRow) => Boolean(row.hasSnils && !row.totallySigned);
 
@@ -735,8 +740,10 @@ const search = () => {
     hospitalId: filters.value.hospitalId,
     doctorId: filters.value.doctorId,
     statuses: [...selectedStatuses.value],
-    signFromMo: signFromMo.value,
   };
+  if (moSignFilter.value === 'required' || moSignFilter.value === 'signed') {
+    payload.moSignFilter = moSignFilter.value;
+  }
   if (searchByNumber) {
     payload.directionNumber = directionPk;
   } else {
@@ -913,7 +920,7 @@ const toggleSort = (field: SortField) => {
 
 const resetFilters = () => {
   selectedStatuses.value = [];
-  signFromMo.value = false;
+  moSignFilter.value = 'none';
   dateRange.value = getDefaultDateRange();
   patientQuery.value = '';
   directionNumber.value = '';
@@ -1203,10 +1210,9 @@ $filter-label-width: 82px;
   }
 
   &__sign {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    min-height: 34px;
+    flex: 1 1 auto;
+    min-width: 220px;
+    margin-bottom: 0;
   }
 }
 
@@ -1373,11 +1379,6 @@ $filter-label-width: 82px;
 
 .row-cito {
   background-color: #fff8f0;
-}
-
-.doctor-cda-sign {
-  margin-right: 4px;
-  color: #049372;
 }
 
 .cito-badge {

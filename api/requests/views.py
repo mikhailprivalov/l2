@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.db import transaction
-from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
+from django.db.models import Case, Exists, IntegerField, OuterRef, Prefetch, Q, Value, When
 from django.core.files.base import ContentFile
 import base64
 import uuid
@@ -1220,7 +1220,7 @@ def _get_journal_doctor_fio(direction, confirmed_by):
     return '—'
 
 
-def direction_to_all_list_row(direction, hospital_id=None, can_cancel_accept=False, doctor_signed_cda=False):
+def direction_to_all_list_row(direction, hospital_id=None, can_cancel_accept=False, check_signing=False):
     last_confirmed = _get_last_confirmed_issledovaniya(direction)
     confirmed_by = None
     if last_confirmed:
@@ -1255,23 +1255,9 @@ def direction_to_all_list_row(direction, hospital_id=None, can_cancel_accept=Fal
             and not direction.cancel
             and not any(iss.time_confirmation for iss in direction.issledovaniya_set.all())
         ),
-        'totallySigned': bool(direction.eds_total_signed),
-        'hasSnils': bool(direction.client_id and direction.client.get_card_documents(check_has_type=['СНИЛС'])),
-        'doctorSignedCda': bool(doctor_signed_cda),
+        'totallySigned': bool(direction.eds_total_signed) if check_signing else False,
+        'hasSnils': bool(check_signing and direction.client_id and direction.client.get_card_documents(check_has_type=['СНИЛС'])),
     }
-
-
-def _doctor_signed_cda_ids(direction_ids):
-    if not direction_ids:
-        return set()
-    return set(
-        DocumentSign.objects.filter(
-            sign_type='Врач',
-            document__is_archive=False,
-            document__file_type__iexact=DirectionDocument.CDA,
-            document__direction_id__in=direction_ids,
-        ).values_list('document__direction_id', flat=True)
-    )
 
 
 def _apply_status_filter(directions, statuses):
@@ -1293,19 +1279,39 @@ def _apply_status_filter(directions, statuses):
     return directions.filter(status_filter).distinct()
 
 
-def _apply_sign_from_mo_filter(directions):
-    doctor_signs = DocumentSign.objects.filter(
-        sign_type='Врач',
-        document__is_archive=False,
-        document__direction_id__isnull=False,
+def _parse_mo_sign_filter(request_data):
+    mode = str(request_data.get('moSignFilter') or '').strip()
+    if mode in ('required', 'signed'):
+        return mode
+    if mode in ('none', 'off'):
+        return ''
+    if request_data.get('signFromMo'):
+        return 'required'
+    return ''
+
+
+def _cda_protocol_sign(sign_type):
+    return (
+        DocumentSign.objects.filter(
+            sign_type=sign_type,
+            document__direction_id=OuterRef('pk'),
+            document__is_archive=False,
+            document__file_type__iexact=DirectionDocument.CDA,
+        )
+        .exclude(document__file='')
+        .exclude(document__file__isnull=True)
     )
-    signed_by_egisz_doctor = doctor_signs.filter(executor__can_send_egisz=True).values('document__direction_id')
-    signed_by_doctor_without_egisz = doctor_signs.filter(executor__can_send_egisz=False).values('document__direction_id')
-    hospital_can_send = Q(hospital__can_send_egisz=True) | Q(
-        hospital__isnull=True,
-        doc__hospital__can_send_egisz=True,
-    )
-    return directions.filter(pk__in=signed_by_egisz_doctor).exclude(pk__in=signed_by_doctor_without_egisz).filter(hospital_can_send)
+
+
+def _apply_sign_from_mo_filter(directions, mode):
+    doctor_signed_cda = _cda_protocol_sign('Врач')
+    mo_signed_cda = _cda_protocol_sign('Медицинская организация')
+    directions = directions.filter(Exists(doctor_signed_cda))
+    if mode == 'signed':
+        return directions.filter(Exists(mo_signed_cda))
+    if mode == 'required':
+        return directions.exclude(Exists(mo_signed_cda))
+    return directions
 
 
 def _apply_doctor_filter(directions, doctor_id, statuses):
@@ -1442,7 +1448,7 @@ def _journal_base_queryset():
     )
 
 
-def _requests_journal_response(request, directions, offset, limit):
+def _requests_journal_response(request, directions, offset, limit, check_signing=False):
     total = directions.count()
     if limit is None:
         directions_list = list(directions[offset:])
@@ -1450,13 +1456,12 @@ def _requests_journal_response(request, directions, offset, limit):
         directions_list = list(directions[offset : offset + limit])
     user_hospital_id = request.user.doctorprofile.get_hospital_id()
     can_cancel_accept = _user_can_cancel_request_accept(request.user)
-    signed_cda_ids = _doctor_signed_cda_ids([direction.pk for direction in directions_list])
     rows = [
         direction_to_all_list_row(
             direction,
             user_hospital_id,
             can_cancel_accept,
-            direction.pk in signed_cda_ids,
+            check_signing,
         )
         for direction in directions_list
     ]
@@ -1508,7 +1513,7 @@ def get_requests_all_list(request):
     date_to = request_data.get('dateTo')
     doctor_id = request_data.get('doctorId', -1)
     statuses = request_data.get('statuses') or []
-    sign_from_mo = bool(request_data.get('signFromMo'))
+    mo_sign_filter = _parse_mo_sign_filter(request_data)
     sort_by = request_data.get('sortBy', '')
     sort_dir = request_data.get('sortDir', 'desc')
     try:
@@ -1532,8 +1537,11 @@ def get_requests_all_list(request):
         direction_pk, number_error = _parse_journal_direction_number(raw_direction_number)
         if number_error:
             return JsonResponse({'rows': [], 'total': 0, 'error': number_error})
-        directions = _apply_sort(_journal_base_queryset().filter(pk=direction_pk), sort_by, sort_dir)
-        return _requests_journal_response(request, directions, offset, limit)
+        directions = _journal_base_queryset().filter(pk=direction_pk)
+        if mo_sign_filter:
+            directions = _apply_sign_from_mo_filter(directions, mo_sign_filter)
+        directions = _apply_sort(directions, sort_by, sort_dir)
+        return _requests_journal_response(request, directions, offset, limit, check_signing=bool(mo_sign_filter))
 
     date_type_fields = {
         'created': 'data_sozdaniya__date',
@@ -1571,13 +1579,13 @@ def get_requests_all_list(request):
         directions = directions.filter(hospital_id=hospital_id)
 
     directions = _apply_doctor_filter(directions, doctor_id, statuses)
-    if sign_from_mo:
-        directions = _apply_sign_from_mo_filter(directions)
+    if mo_sign_filter:
+        directions = _apply_sign_from_mo_filter(directions, mo_sign_filter)
     patient_family = str(request_data.get('patientFamily') or '').strip()
     if patient_family:
         directions = directions.filter(client__individual__family__istartswith=patient_family)
     directions = _apply_sort(directions, sort_by, sort_dir, default_order=date_type_orders[date_type])
-    return _requests_journal_response(request, directions, offset, limit)
+    return _requests_journal_response(request, directions, offset, limit, check_signing=bool(mo_sign_filter))
 
 
 @login_required
