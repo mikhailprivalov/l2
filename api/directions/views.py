@@ -94,7 +94,6 @@ from laboratory.settings import (
     DICOM_SERVERS,
     TUBE_MAX_RESEARCH_WITH_SHARE,
     CDA_ID_FOR_DATE_CLOSE_CASE,
-    CDA_CHECK_CAN_SEND_EGISZ,
     WEB_PLUGIN_LINK_STUDY,
     NOT_CONTROL_VISIT_RESEARCH_ID,
     IS_WITHOUT_LIMIT_PARALINIC_ALWAYS,
@@ -4856,7 +4855,7 @@ def eds_documents(request):
     #     return JsonResponse({"documents": [], "edsTitle": "", "executors": "", "error": True, "message": "UUID подразделения или код ТФОМС не заполнен"})
 
     base = SettingManager.get_cda_base_url()
-    if base != "empty":
+    if direction.eds_cda_allowed_by_egisz() and base != "empty":
         available = check_server_port(base.split(":")[1].replace("//", ""), int(base.split(":")[2]))
         if not available:
             return JsonResponse({"documents": [], "edsTitle": "", "executors": "", "error": True, "message": "CDA-сервер недоступен"})
@@ -4899,7 +4898,7 @@ def _is_empty_nsi_id(value):
 
 
 def cda_template_snils_error(direction, iss_obj, cda_eds_data):
-    """Не формировать CDA из шаблона услуги, если нет ФСИДИ, СНИЛС или, при включённой настройке, права отправки в ЕГИСЗ."""
+    """Не формировать CDA из шаблона услуги, если нет ФСИДИ или СНИЛС. Вызывается только когда у врача и больницы включена отправка в ЕГИСЗ."""
     missing = []
     cda_data = (cda_eds_data or {}).get('data') or {}
     document_data = cda_data.get('document') or {}
@@ -4928,23 +4927,6 @@ def cda_template_snils_error(direction, iss_obj, cda_eds_data):
         else:
             missing.append('у врача не указан СНИЛС в профиле')
 
-    if CDA_CHECK_CAN_SEND_EGISZ:
-        if not confirm_doctor or not confirm_doctor.can_send_egisz:
-            fio = confirm_doctor.get_fio() if confirm_doctor else ''
-            if fio:
-                missing.append(f'у врача {fio}, подтвердившего протокол, не включена отправка в ЕГИСЗ')
-            else:
-                missing.append('у врача, подтвердившего протокол, не включена отправка в ЕГИСЗ')
-        hospital = direction.hospital if direction else None
-        if hospital is None and direction is not None and direction.doc_id:
-            hospital = direction.doc.hospital
-        if not hospital or not hospital.can_send_egisz:
-            title = (hospital.short_title or hospital.title) if hospital else ''
-            if title:
-                missing.append(f'у больницы «{title}», в которой создано направление, не включена отправка в ЕГИСЗ')
-            else:
-                missing.append('у больницы, в которой создано направление, не включена отправка в ЕГИСЗ')
-
     if not missing:
         return None
     if missing[0] == 'Отсутсвует ФСИДИ_id':
@@ -4956,6 +4938,7 @@ def cda_template_snils_error(direction, iss_obj, cda_eds_data):
 
 def process_to_sign_direction(direction, pk, user, iss_obj, cda_notice=None):
     required_signatures = direction.required_signatures(need_save=True)
+    need_cda = 'CDA' in (required_signatures.get('docTypes') or [])
 
     documents = []
 
@@ -4969,9 +4952,11 @@ def process_to_sign_direction(direction, pk, user, iss_obj, cda_notice=None):
         DirectionDocument.objects.create(direction=direction, last_confirmed_at=last_time_confirm, file_type=t.lower())
 
     DirectionDocument.objects.filter(direction=direction, is_archive=False).exclude(last_confirmed_at=last_time_confirm).update(is_archive=True)
-    cda_eds_data = get_cda_data(pk)
+    cda_eds_data = get_cda_data(pk) if need_cda else {}
 
     for d in DirectionDocument.objects.filter(direction=direction, last_confirmed_at=last_time_confirm):
+        if d.file_type == DirectionDocument.CDA and not need_cda:
+            continue
         omit_cda = False
         signatures = {}
         has_signatures = DocumentSign.objects.filter(document=d)

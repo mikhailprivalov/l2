@@ -768,10 +768,32 @@ class Napravleniya(models.Model):
                 gen_name = 'DischargeSummary_min'
         return gen_name
 
+    def eds_cda_allowed_by_egisz(self):
+        """CDA для подписи нужен, только если у подтвердившего врача и больницы-создателя включена отправка в ЕГИСЗ."""
+        from laboratory.settings import CDA_CHECK_CAN_SEND_EGISZ
+
+        if not CDA_CHECK_CAN_SEND_EGISZ:
+            return True
+
+        iss = Issledovaniya.objects.filter(napravleniye=self, cancel=False).select_related('doc_confirmation').first()
+        doctor = iss.doc_confirmation if iss else None
+        hospital = self.hospital if self.hospital_id else None
+        if hospital is None and self.doc_id:
+            hospital = self.doc.hospital
+        return bool(doctor and doctor.can_send_egisz and hospital and hospital.can_send_egisz)
+
     def required_signatures(self, fast=False, need_save=False):
+        cda_allowed = self.eds_cda_allowed_by_egisz()
+
         if self.eds_total_signed or (fast and self.eds_required_documents and self.eds_required_signature_types):
+            doc_types = list(self.eds_required_documents)
+            if not self.eds_total_signed and not cda_allowed:
+                doc_types = [x for x in doc_types if x != 'CDA'] or ['PDF']
+                if need_save and doc_types != list(self.eds_required_documents):
+                    self.eds_required_documents = doc_types
+                    self.save(update_fields=['eds_required_documents'])
             return {
-                "docTypes": self.eds_required_documents,
+                "docTypes": doc_types,
                 "signsRequired": self.eds_required_signature_types,
             }
 
@@ -790,7 +812,7 @@ class Napravleniya(models.Model):
             data = get_required_signatures(self.get_eds_title())
 
         result = {
-            "docTypes": ['PDF', 'CDA'] if data.get('needCda') else ['PDF'],
+            "docTypes": ['PDF', 'CDA'] if data.get('needCda') and cda_allowed else ['PDF'],
             "signsRequired": data.get('signsRequired') or ['Врач', 'Медицинская организация'],
         }
 
