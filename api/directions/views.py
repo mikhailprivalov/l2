@@ -5099,6 +5099,10 @@ def eds_add_sign(request):
 
     direction.get_eds_total_signed(forced=True)
 
+    if sign_type == 'Медицинская организация':
+        direction.need_resend_n3 = True
+        direction.save(update_fields=['need_resend_n3'])
+
     return status_response(True)
 
 
