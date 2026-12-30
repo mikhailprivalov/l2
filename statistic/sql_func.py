@@ -2594,4 +2594,3 @@ def gistology_report_sql(d_start, d_end):
         )
         rows = namedtuplefetchall(cursor)
     return rows
-
