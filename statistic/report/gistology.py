@@ -29,12 +29,24 @@ def field_value(row):
     return (row.value or "").strip()
 
 
+def column_title(title):
+    return (title or "").strip().rstrip(":").strip()
+
+
 def gistology_xls(request_data, response, tr):
     date_start = request_data.get("date-start") or ""
     date_end = request_data.get("date-end") or ""
     sql_rows = list(gistology_report_sql(date_start, date_end)) if date_start and date_end else []
-    fields = {row.field_id: (row.field_order or 0, row.field_id, row.field_title or "") for row in sql_rows if row.field_id}
-    field_columns = [(field_id, title) for _, field_id, title in sorted(fields.values())]
+    fields = {}
+    for row in sql_rows:
+        title = column_title(row.field_title)
+        if not title:
+            continue
+        current = fields.get(title)
+        order = (row.field_order or 0, title)
+        if current is None or order < current:
+            fields[title] = order
+    field_columns = [title for title, _ in sorted(fields.items(), key=lambda item: item[1])]
     studies = {}
     for row in sql_rows:
         study = studies.setdefault(
@@ -50,12 +62,13 @@ def gistology_xls(request_data, response, tr):
                 "fields": {},
             },
         )
-        if row.field_id:
-            study["fields"][row.field_id] = field_value(row)
+        title = column_title(row.field_title)
+        if title and not study["fields"].get(title):
+            study["fields"][title] = field_value(row)
     rows = [
         (
             *studies[iss_id]["base"],
-            *[studies[iss_id]["fields"].get(field_id, "") for field_id, _ in field_columns],
+            *[studies[iss_id]["fields"].get(title, "") for title in field_columns],
         )
         for iss_id in dict.fromkeys(row.iss_id for row in sql_rows)
     ]
@@ -75,7 +88,7 @@ def gistology_xls(request_data, response, tr):
         ws.cell(row=2, column=1).value = f"{date_start} — {date_end}"
 
     header_row = 4
-    headers = [*COLUMNS, *[(title, 28) for _, title in field_columns]]
+    headers = [*COLUMNS, *[(title, 28) for title in field_columns]]
     for idx, column in enumerate(headers, 1):
         cell = ws.cell(row=header_row, column=idx)
         cell.value = column[0]
