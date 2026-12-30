@@ -33,11 +33,7 @@ def gistology_xls(request_data, response, tr):
     date_start = request_data.get("date-start") or ""
     date_end = request_data.get("date-end") or ""
     sql_rows = list(gistology_report_sql(date_start, date_end)) if date_start and date_end else []
-    fields = {
-        row.field_id: (row.field_order or 0, row.field_id, row.field_title or "")
-        for row in sql_rows
-        if row.field_id
-    }
+    fields = {row.field_id: (row.field_order or 0, row.field_id, row.field_title or "") for row in sql_rows if row.field_id}
     field_columns = [(field_id, title) for _, field_id, title in sorted(fields.values())]
     studies = {}
     for row in sql_rows:
