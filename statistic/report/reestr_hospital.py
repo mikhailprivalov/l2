@@ -195,7 +195,9 @@ def reestr_hospital_base(ws1, d1, d2, title, with_fin_source=False, with_summary
     return ws1
 
 
-def reestr_hospital_fill_data(ws1, result_query, by_department_title_sum, with_fin_source=False, with_summary=False, with_mode_prices=False, with_comment=False, mode_totals=None, with_egisz=False):
+def reestr_hospital_fill_data(
+    ws1, result_query, by_department_title_sum, with_fin_source=False, with_summary=False, with_mode_prices=False, with_comment=False, mode_totals=None, with_egisz=False
+):
     style_border1 = NamedStyle(name="style_border1")
     bd = Side(style='thin', color="000000")
     style_border1.border = Border(left=bd, top=bd, right=bd, bottom=bd)
