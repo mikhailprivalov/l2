@@ -2137,16 +2137,45 @@ def statistic_xls(request):
             tmp_result["tarif_night"] = amounts["tarif_night"]
             tmp_result["total_summ"] = amounts["total"]
             tmp_result["comment"] = i.direction_comment or ""
+            if getattr(i, "hospital_can_send_egisz", False):
+                patient_snils = (i.patient_snils or "").strip()
+                tmp_result["snils"] = patient_snils
+                tmp_result["egisz_status"] = reestr_hospital.registry_egisz_status(
+                    patient_snils,
+                    bool(i.has_cda),
+                    bool(i.doctor_signed),
+                    bool(i.mo_signed),
+                )
+            else:
+                tmp_result["snils"] = ""
+                tmp_result["egisz_status"] = ""
             row_report.append(tmp_result.copy())
             last_hospital = i.hospital_title
         if len(hospitals_id) == 1:
             title_hospital = last_hospital
 
+        with_egisz = False
+        if hospital > 0:
+            selected_hospital = Hospitals.objects.filter(pk=hospital).only("can_send_egisz").first()
+            with_egisz = bool(selected_hospital and selected_hospital.can_send_egisz)
+        else:
+            with_egisz = any(bool(getattr(i, "hospital_can_send_egisz", False)) for i in data)
+
         file_title = iri_to_uri(f"Реестр_{title_hospital.replace(' ', '_')}")
         response['Content-Disposition'] = f'attachment; filename="{file_title}_{date_start_o}_{date_end_o}.xls"'
-        ws = reestr_hospital.reestr_hospital_base(ws, date_start_o, date_end_o, 'Реестр по Клиникам', with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True)
+        ws = reestr_hospital.reestr_hospital_base(
+            ws, date_start_o, date_end_o, 'Реестр по Клиникам', with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True, with_egisz=with_egisz
+        )
         ws = reestr_hospital.reestr_hospital_fill_data(
-            ws, row_report, by_summary_sum, with_fin_source=True, with_summary=True, with_mode_prices=True, with_comment=True, mode_totals=by_mode_sum
+            ws,
+            row_report,
+            by_summary_sum,
+            with_fin_source=True,
+            with_summary=True,
+            with_mode_prices=True,
+            with_comment=True,
+            mode_totals=by_mode_sum,
+            with_egisz=with_egisz,
         )
 
     elif tp == "reestr-doctor":

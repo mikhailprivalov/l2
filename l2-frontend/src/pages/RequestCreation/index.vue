@@ -2,12 +2,14 @@
   <PageInnerLayout>
     <TwoSidedLayout :left-width-px="800">
       <template #left>
-        <TopBottomLayout :top-height-px="200">
+        <TopBottomLayout :top-height-px="230">
           <template #top>
             <PatientCompactPicker
               v-model="cardId"
               :title-for-base="'Пациент'"
               @base="onPatientBase"
+              @snils-missing="onSnilsMissing"
+              @skip-egisz="onSkipEgisz"
             />
           </template>
           <template #bottom>
@@ -16,17 +18,25 @@
               bottom-scrollable
             >
               <template #top>
-                <ResearchesPicker
-                  v-model="research"
-                  :hidetemplates="true"
-                  oneselect
-                  :autoselect="false"
-                  kk="request_creation"
-                  just_search
-                  :types-only="[3]"
-                  hide-type-picker
-                  use-hospital-synonym
-                />
+                <div class="researches-wrap">
+                  <ResearchesPicker
+                    v-model="research"
+                    :hidetemplates="true"
+                    oneselect
+                    :autoselect="false"
+                    kk="request_creation"
+                    just_search
+                    :types-only="[3]"
+                    hide-type-picker
+                    use-hospital-synonym
+                  />
+                  <div
+                    v-if="snilsBlocksServices"
+                    class="snils-block-overlay"
+                  >
+                    Сначала укажите СНИЛС пациента
+                  </div>
+                </div>
               </template>
               <template #bottom>
                 <RequestFields
@@ -79,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import moment from 'moment';
 
 import PageInnerLayout from '@/layouts/PageInnerLayout.vue';
@@ -98,6 +108,9 @@ import RequestImageBinding from './RequestImageBinding.vue';
 const cardId = ref(null);
 const cardBasePk = ref<number | null>(null);
 const research = ref(null);
+const snilsMissing = ref(false);
+const skipEgisz = ref(false);
+const snilsBlocksServices = computed(() => snilsMissing.value && !skipEgisz.value);
 const requestHistoryRef = ref();
 const requestImageBindingRef = ref();
 const isSelectionMode = ref(false);
@@ -140,7 +153,25 @@ const onPatientBase = (pk: number) => {
   cardBasePk.value = pk;
 };
 
+const onSnilsMissing = (missing: boolean) => {
+  snilsMissing.value = missing;
+  if (missing && !skipEgisz.value) {
+    research.value = null;
+  }
+};
+
+const onSkipEgisz = (skip: boolean) => {
+  skipEgisz.value = skip;
+  if (snilsMissing.value && !skip) {
+    research.value = null;
+  }
+};
+
 async function createRequest() {
+  if (snilsBlocksServices.value) {
+    notify.error('Сначала укажите СНИЛС пациента');
+    return;
+  }
   if (!requestFields.value.finSource) {
     notify.error('Не выбран источник финансирования');
     return;
@@ -155,6 +186,7 @@ async function createRequest() {
       requestFields: {
         ...requestFields.value,
         files,
+        notSendEgisz: skipEgisz.value,
       },
     });
     if (!ok) {
@@ -240,6 +272,27 @@ watch(cardId, () => {
 </script>
 
 <style scoped>
+.researches-wrap {
+  position: relative;
+  height: 100%;
+}
+
+.snils-block-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.78);
+  color: #f00;
+  font-weight: 600;
+  z-index: 20;
+  pointer-events: all;
+}
+
 .selection-overlay {
   position: absolute;
   top: 0;

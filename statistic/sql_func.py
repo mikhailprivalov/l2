@@ -1033,7 +1033,50 @@ def statistics_confirm_research_by_hospital_create(d_s, d_e, hospital_id):
                     directions_napravleniya.is_dynamic as is_dynamic,
                     directions_napravleniya.direction_comment as direction_comment,
                     directions_napravleniya.data_sozdaniya as created_at,
-                    hh.time_zone as hospital_time_zone
+                    hh.time_zone as hospital_time_zone,
+                    hh.can_send_egisz as hospital_can_send_egisz,
+                    (
+                        SELECT cd.number
+                        FROM clients_document cd
+                        INNER JOIN clients_documenttype cdt ON cdt.id = cd.document_type_id
+                        WHERE cd.individual_id = ci.id
+                          AND cd.is_active = true
+                          AND cdt.title ILIKE 'СНИЛС%%'
+                          AND COALESCE(BTRIM(cd.number), '') <> ''
+                        ORDER BY cd.id DESC
+                        LIMIT 1
+                    ) as patient_snils,
+                    EXISTS (
+                        SELECT 1
+                        FROM directions_directiondocument dd
+                        WHERE dd.direction_id = directions_napravleniya.id
+                          AND dd.is_archive = false
+                          AND LOWER(dd.file_type) = 'cda'
+                          AND dd.file IS NOT NULL
+                          AND dd.file <> ''
+                    ) as has_cda,
+                    EXISTS (
+                        SELECT 1
+                        FROM directions_documentsign ds
+                        INNER JOIN directions_directiondocument dd ON dd.id = ds.document_id
+                        WHERE dd.direction_id = directions_napravleniya.id
+                          AND dd.is_archive = false
+                          AND LOWER(dd.file_type) = 'cda'
+                          AND dd.file IS NOT NULL
+                          AND dd.file <> ''
+                          AND ds.sign_type = 'Врач'
+                    ) as doctor_signed,
+                    EXISTS (
+                        SELECT 1
+                        FROM directions_documentsign ds
+                        INNER JOIN directions_directiondocument dd ON dd.id = ds.document_id
+                        WHERE dd.direction_id = directions_napravleniya.id
+                          AND dd.is_archive = false
+                          AND LOWER(dd.file_type) = 'cda'
+                          AND dd.file IS NOT NULL
+                          AND dd.file <> ''
+                          AND ds.sign_type = 'Медицинская организация'
+                    ) as mo_signed
                 FROM directions_issledovaniya
                 LEFT JOIN directions_napravleniya ON directions_napravleniya.id = directions_issledovaniya.napravleniye_id
                 LEFT JOIN directions_istochnikifinansirovaniya ON directions_napravleniya.istochnik_f_id = directions_istochnikifinansirovaniya.id
