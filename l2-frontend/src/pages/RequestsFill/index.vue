@@ -193,6 +193,8 @@
           v-if="selectedRequest"
           :key="selectedRequest.id"
           :direction-id-to-open="selectedRequest.id"
+          :request-accepted="selectedRequest.accepted"
+          :request-accepted-by-current-user="selectedRequest.acceptedByCurrentUser"
           forced-results-top
         >
           <template #before-researches>
@@ -851,6 +853,10 @@ const handleRequestAccepted = (data: {
     if ('doctorCancelAcceptUntilTs' in data) {
       request.doctorCancelAcceptUntilTs = data.doctorCancelAcceptUntilTs;
     }
+  }
+  if (selectedRequest.value && selectedRequest.value.id === data.requestId) {
+    selectedRequest.value.accepted = data.accepted;
+    selectedRequest.value.acceptedByCurrentUser = data.acceptedByCurrentUser;
   }
 };
 
