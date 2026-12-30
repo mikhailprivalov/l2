@@ -171,6 +171,51 @@
                   {{ selectedCard.sex }}
                 </td>
               </tr>
+              <tr v-if="showEgiszSnils">
+                <td
+                  class="table-header-row"
+                  :class="{ 'snils-label-alert': snilsAlert }"
+                >
+                  СНИЛС:
+                </td>
+                <td
+                  class="table-content-row"
+                  colspan="3"
+                >
+                  <span
+                    v-if="patientSnils"
+                  >{{ patientSnils }}</span>
+                  <div
+                    v-else-if="loaded"
+                    class="snils-missing"
+                  >
+                    <input
+                      v-model="snilsInput"
+                      v-mask="'999-999-999 99'"
+                      class="form-control snils-missing__input"
+                      :class="{ 'snils-missing__input--alert': snilsAlert }"
+                      type="text"
+                      placeholder="000-000-000 00"
+                      @keyup.enter="saveSnils"
+                    >
+                    <button
+                      class="btn btn-blue-nb no-border-radius snils-missing__save"
+                      type="button"
+                      :disabled="snilsSaving || !snilsInputValid"
+                      @click="saveSnils"
+                    >
+                      Сохранить
+                    </button>
+                    <label class="snils-skip-egisz">
+                      <input
+                        v-model="skipEgisz"
+                        type="checkbox"
+                      >
+                      Не отправлять в ЕГИСЗ
+                    </label>
+                  </div>
+                </td>
+              </tr>
             </tbody>
           </table>
           <slot
@@ -278,8 +323,9 @@ import Modal from '@/ui-cards/Modal.vue';
 import L2CardCreate from '@/modals/L2CardCreate.vue';
 import * as actions from '@/store/action-types';
 import patientsPoint from '@/api/patients-point';
-import { SimplePatient } from '@/types/patient';
+import { Document, SimplePatient } from '@/types/patient';
 import { Base } from '@/types/cards';
+import { validateSnils } from '@/utils';
 
 const tfomsRe = /^([А-яЁё-]+) ([А-яЁё-]+)( ([А-яЁё-]+))? (([0-9]{2})\.?([0-9]{2})\.?([0-9]{4}))$/;
 
@@ -302,7 +348,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['input', 'base']);
+const emit = defineEmits(['input', 'base', 'snils-missing', 'skip-egisz']);
 
 const store = useStore();
 const instance = getCurrentInstance();
@@ -320,6 +366,16 @@ const openEditAfterLoading = ref(false);
 const editorPk = ref(-2);
 const incRmis = ref(false);
 const incTfoms = ref(false);
+const snilsInput = ref('');
+const snilsSaving = ref(false);
+const skipEgisz = ref(false);
+const snilsTypePk = ref<number | null>(null);
+const patientDocs = ref<Document[]>([]);
+let docsRequestId = 0;
+
+function setPatientDocs(docs: unknown) {
+  patientDocs.value = Array.isArray(docs) ? docs as Document[] : [];
+}
 const suggests = reactive<SuggestsState>({
   focused: -1,
   open: false,
@@ -382,6 +438,40 @@ const allowL2CardEdit = computed(
     || userData.value.groups?.includes('Картотека L2'),
 );
 
+const showEgiszSnils = computed(() => Boolean(userData.value?.canSendEgisz));
+
+function isSnilsTitle(title?: string) {
+  return (title || '').trim().toLocaleUpperCase('ru-RU').startsWith('СНИЛС');
+}
+
+function formatSnils(value?: string) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.length !== 11) {
+    return String(value || '').trim();
+  }
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 9)} ${digits.slice(9)}`;
+}
+
+const cardDocs = computed<Document[]>(() => patientDocs.value);
+
+const patientSnils = computed(() => {
+  const snilsDoc = cardDocs.value.find((d) => (
+    d.is_active !== false && isSnilsTitle(d.type_title) && String(d.number || '').trim()
+  ));
+  return snilsDoc ? formatSnils(snilsDoc.number) : '';
+});
+
+const snilsInputValid = computed(() => Boolean(validateSnils(snilsInput.value)));
+
+const snilsAlert = computed(() => Boolean(
+  showEgiszSnils.value
+  && loaded.value
+  && (selectedCard as SimplePatient).pk
+  && (selectedCard as SimplePatient).pk !== -1
+  && !patientSnils.value
+  && !skipEgisz.value,
+));
+
 function emitInput(fromHn = false) {
   const pk = 'pk' in selectedCard ? (selectedCard as any).pk : -1;
   emit('input', pk);
@@ -417,6 +507,7 @@ function selectCard(index: number) {
   suggests.loading = false;
   suggests.data = [];
   Object.assign(selectedCard, foundedCards.value[index]);
+  setPatientDocs((selectedCard as SimplePatient).docs);
 
   if ((selectedCard as any).base_pk) {
     if (base.value && base.value !== (selectedCard as any).base_pk) {
@@ -554,8 +645,78 @@ function openEditor(isnew?: boolean) {
   }
 }
 
+async function refreshSelectedCardDocs() {
+  const { pk } = selectedCard as SimplePatient;
+  if (!pk || pk === -1) {
+    return;
+  }
+  docsRequestId += 1;
+  const requestId = docsRequestId;
+  const data: any = await patientsPoint.getCard({ card_pk: pk });
+  if (requestId !== docsRequestId || (selectedCard as SimplePatient).pk !== pk) {
+    return;
+  }
+  if (!data || !Array.isArray(data.docs)) {
+    return;
+  }
+  const nextDocs = data.docs
+    .filter((d: any) => d.is_active !== false)
+    .map((d: any) => ({
+      ...d,
+      pk: d.pk || d.id,
+    }));
+  (selectedCard as any).docs = nextDocs;
+  setPatientDocs(nextDocs);
+  const snilsType = (data.doc_types || []).find((t: any) => isSnilsTitle(t.title));
+  snilsTypePk.value = snilsType ? snilsType.pk : 4;
+}
+
+async function saveSnils() {
+  if (!snilsInputValid.value || snilsSaving.value) {
+    return;
+  }
+  const { pk: cardPk, individual_pk: individualPk } = selectedCard as SimplePatient;
+  if (!cardPk || cardPk === -1 || !individualPk) {
+    return;
+  }
+  snilsSaving.value = true;
+  try {
+    if (!snilsTypePk.value) {
+      await refreshSelectedCardDocs();
+    }
+    const result: any = await patientsPoint.editDoc({
+      serial: '',
+      number: snilsInput.value.trim(),
+      is_active: true,
+      date_start: '',
+      date_end: '',
+      who_give: '',
+    }, ['serial', 'number', 'is_active', 'date_start', 'date_end', 'who_give'], {
+      card_pk: cardPk,
+      pk: -1,
+      type: snilsTypePk.value || 4,
+      individual_pk: individualPk,
+    });
+    if (!result?.ok) {
+      root.$emit('msg', 'error', 'Не удалось сохранить СНИЛС');
+      return;
+    }
+    snilsInput.value = '';
+    await refreshSelectedCardDocs();
+    root.$emit('msg', 'ok', 'СНИЛС сохранён');
+  } catch (error: any) {
+    root.$emit('msg', 'error', `Не удалось сохранить СНИЛС\n${error?.message || ''}`);
+  } finally {
+    snilsSaving.value = false;
+  }
+}
+
 function clear() {
   loaded.value = false;
+  snilsInput.value = '';
+  skipEgisz.value = false;
+  docsRequestId += 1;
+  setPatientDocs([]);
   Object.keys(selectedCard).forEach((k) => delete (selectedCard as any)[k]);
   foundedCards.value = [];
   if (query.value.toLowerCase().includes('card_pk:') || query.value.toLowerCase().includes('phone:')) {
@@ -657,6 +818,34 @@ watch(base, (nv) => {
   emit('base', nv);
 }, { immediate: true });
 
+watch(
+  () => [(selectedCard as any).pk, showEgiszSnils.value, loaded.value],
+  () => {
+    snilsInput.value = '';
+    skipEgisz.value = false;
+    if (showEgiszSnils.value && loaded.value && (selectedCard as any).pk && (selectedCard as any).pk !== -1) {
+      refreshSelectedCardDocs();
+    }
+  },
+);
+
+watch(
+  () => [showEgiszSnils.value, loaded.value, patientSnils.value, (selectedCard as SimplePatient).pk, skipEgisz.value],
+  () => {
+    const cardPk = (selectedCard as SimplePatient).pk;
+    const missing = Boolean(
+      showEgiszSnils.value
+      && loaded.value
+      && cardPk
+      && cardPk !== -1
+      && !patientSnils.value,
+    );
+    emit('snils-missing', missing);
+    emit('skip-egisz', Boolean(missing && skipEgisz.value));
+  },
+  { immediate: true },
+);
+
 onMounted(() => {
   inited();
   store.watch(
@@ -694,6 +883,9 @@ onMounted(() => {
   };
   const hideEditorHandler = () => {
     editorPk.value = -2;
+    if (showEgiszSnils.value) {
+      refreshSelectedCardDocs();
+    }
   };
 
   root.$on('search', searchHandler);
@@ -970,6 +1162,60 @@ td:not(.select-td):not(.cl-td) {
 
 .error-row {
   color: #f00;
+}
+
+.snils-label-alert {
+  color: #f00;
+}
+
+.snils-missing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.snils-missing__input {
+  max-width: 180px;
+  height: 28px;
+  padding: 2px 4px;
+  border: none;
+  border-bottom: 1px solid #ccc;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.snils-missing__input:focus {
+  border: none;
+  border-bottom: 1px solid #ccc;
+  box-shadow: none;
+  outline: none;
+}
+
+.snils-missing__input--alert,
+.snils-missing__input--alert:focus {
+  color: #f00;
+  border-bottom-color: #f00;
+}
+
+.snils-missing__input--alert::placeholder {
+  color: #f00;
+}
+
+.snils-missing__save {
+  height: 28px;
+  padding: 2px 10px;
+}
+
+.snils-skip-egisz {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .no-border-radius {
