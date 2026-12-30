@@ -1416,7 +1416,9 @@
             <button
               v-if="!row.confirmed && can_confirm && !is_operator_protocol || !row.confirmed && can_confirm && row.research.isAux"
               class="btn btn-blue-nb"
-              :disabled="!r(row) || needFillWorkBy(row)"
+              :disabled="!r(row) || needFillWorkBy(row) || protocolConfirmBlockedUntilAccepted
+                || protocolConfirmBlockedByAcceptor(row)"
+              :title="protocolConfirmBlockTitle(row)"
               @click="save_and_confirm(row)"
             >
               Сохранить и подтвердить
@@ -1974,6 +1976,14 @@ export default {
       type: Boolean,
       required: false,
     },
+    requestAccepted: {
+      type: Boolean,
+      default: null,
+    },
+    requestAcceptedByCurrentUser: {
+      type: Boolean,
+      default: null,
+    },
   },
   data() {
     return {
@@ -2204,6 +2214,24 @@ export default {
         }
       }
       return true;
+    },
+    protocolConfirmBlockedUntilAccepted() {
+      if (!this.$store.getters.modules.confirm_protocol_requires_request_accept) {
+        return false;
+      }
+      if (this.requestAccepted !== null) {
+        return !this.requestAccepted;
+      }
+      return !!this.data.direction?.isRequest && !this.data.direction?.accepted;
+    },
+    requestAcceptorId() {
+      if (this.requestAccepted === false) {
+        return null;
+      }
+      if (this.requestAcceptedByCurrentUser) {
+        return this.$store.getters.currentDocPk || null;
+      }
+      return this.data.direction?.acceptWhoDoctorId || null;
     },
     can_reset_amd() {
       for (const g of this.$store.getters.user_data.groups || []) {
@@ -2878,7 +2906,49 @@ export default {
           this.load_location_internal();
         });
     },
+    protocolConfirmingDoctorId(row) {
+      const workBy = Number(row?.work_by);
+      if (Number.isFinite(workBy) && workBy > 0) {
+        return workBy;
+      }
+      return this.$store.getters.currentDocPk || null;
+    },
+    protocolConfirmBlockedByAcceptor(row) {
+      if (!this.$store.getters.modules.confirm_protocol_only_by_request_acceptor) {
+        return false;
+      }
+      const isRequest = this.requestAccepted !== null || !!this.data.direction?.isRequest;
+      if (!isRequest) {
+        return false;
+      }
+      const acceptorId = Number(this.requestAcceptorId);
+      const confirmingId = Number(this.protocolConfirmingDoctorId(row));
+      return !acceptorId || !confirmingId || acceptorId !== confirmingId;
+    },
+    protocolConfirmBlockTitle(row) {
+      if (this.protocolConfirmBlockedUntilAccepted) {
+        return 'Сначала примите заявку';
+      }
+      if (this.protocolConfirmBlockedByAcceptor(row)) {
+        return 'Подтвердить может только врач, который принял заявку';
+      }
+      return '';
+    },
+    protocolConfirmAcceptorError(row) {
+      if (this.protocolConfirmBlockedUntilAccepted) {
+        return 'Нельзя подтвердить протокол, пока заявка не принята врачом';
+      }
+      if (this.protocolConfirmBlockedByAcceptor(row)) {
+        return 'Подтвердить протокол может только врач, который принял заявку на себя';
+      }
+      return '';
+    },
     save_and_confirm(iss) {
+      const confirmError = this.protocolConfirmAcceptorError(iss);
+      if (confirmError) {
+        this.$root.$emit('msg', 'error', confirmError);
+        return;
+      }
       this.hide_results();
       this.inserted = false;
       this.$store.dispatch(actions.INC_LOADING);
@@ -2938,6 +3008,11 @@ export default {
         });
     },
     confirm(iss) {
+      const confirmError = this.protocolConfirmAcceptorError(iss);
+      if (confirmError) {
+        this.$root.$emit('msg', 'error', confirmError);
+        return;
+      }
       this.hide_results();
       this.inserted = false;
       this.$store.dispatch(actions.INC_LOADING);

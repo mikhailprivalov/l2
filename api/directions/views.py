@@ -104,6 +104,7 @@ from laboratory.settings import (
     USE_COMBO_ROLE,
     RESET_CONFIRM_ONLY_BY_AUTHOR,
     CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR,
+    CONFIRM_PROTOCOL_REQUIRES_REQUEST_ACCEPT,
 )
 from laboratory.utils import current_year, strdateru, strdatetime, strdate, strdatetimeru, strtime, tsdatetime, start_end_year, strfdatetime, current_time, replace_tz
 from pharmacotherapy.models import ProcedureList, ProcedureListTimes, Drugs, FormRelease, MethodsReception
@@ -1949,6 +1950,9 @@ def directions_paraclinic_form(request):
                 "amd": d.amd_status,
                 "amd_number": d.amd_number,
                 "hospitalTFOMSCode": hospital_tfoms_code,
+                "isRequest": bool(d.is_request),
+                "accepted": bool(d.accept_who_doctor_id),
+                "acceptWhoDoctorId": d.accept_who_doctor_id,
             }
 
             response["researches"] = []
@@ -2536,11 +2540,42 @@ def _user_can_confirm_descriptive_result(user, groups, is_tadp):
     return bool(is_tadp and "t, ad, p" in effective_groups)
 
 
-def _protocol_confirm_acceptor_error(direction, doctor):
+def _protocol_confirm_requires_accept_error(direction):
+    if not CONFIRM_PROTOCOL_REQUIRES_REQUEST_ACCEPT:
+        return None
+    if not direction or not direction.is_request:
+        return None
+    if direction.accept_who_doctor_id:
+        return None
+    return "Нельзя подтвердить протокол, пока заявка не принята врачом"
+
+
+def _normalize_confirm_doctor_id(work_by):
+    if work_by in (None, ""):
+        return None
+    try:
+        value = int(work_by)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _protocol_confirm_doctor_id(doctor, work_by=None):
+    work_by_id = _normalize_confirm_doctor_id(work_by)
+    if work_by_id:
+        return work_by_id
+    return doctor.pk if doctor else None
+
+
+def _protocol_confirm_acceptor_error(direction, doctor, work_by=None):
+    requires_accept_error = _protocol_confirm_requires_accept_error(direction)
+    if requires_accept_error:
+        return requires_accept_error
     if not CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR:
         return None
     acceptor_id = direction.accept_who_doctor_id if direction else None
-    if doctor and acceptor_id and acceptor_id == doctor.pk:
+    confirming_id = _protocol_confirm_doctor_id(doctor, work_by)
+    if confirming_id and acceptor_id and confirming_id == acceptor_id:
         return None
     fio = ""
     if direction and acceptor_id:
@@ -2624,7 +2659,11 @@ def directions_paraclinic_result(request):
             response["message"] = "Подтверждение запрещено"
             return JsonResponse(response)
         if with_confirm:
-            acceptor_error = _protocol_confirm_acceptor_error(iss.napravleniye, request.user.doctorprofile)
+            acceptor_error = _protocol_confirm_acceptor_error(
+                iss.napravleniye,
+                request.user.doctorprofile,
+                request_data.get("work_by"),
+            )
             if acceptor_error:
                 response["message"] = acceptor_error
                 return JsonResponse(response)
