@@ -248,6 +248,8 @@ class SettingManager:
             "document_manager_enabled": not bool(getattr(django_settings, "HIDE_DOCUMENT_MANAGER", False)),
             "show_requests_fill_dicom_download": bool(getattr(django_settings, "SHOW_REQUESTS_FILL_DICOM_DOWNLOAD", False)),
             "request_accept_doctor_cannot_cancel": bool(getattr(django_settings, "REQUEST_ACCEPT_DOCTOR_CANNOT_CANCEL", False)),
+            "confirm_protocol_requires_request_accept": bool(getattr(django_settings, "CONFIRM_PROTOCOL_REQUIRES_REQUEST_ACCEPT", False)),
+            "confirm_protocol_only_by_request_acceptor": bool(getattr(django_settings, "CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR", False)),
             "request_accept_doctor_cancel_minutes": SettingManager._request_accept_doctor_cancel_minutes(),
             "show_code_in_request_creation": bool(getattr(django_settings, "SHOW_CODE_IN_REQUEST_CREATION", False)),
             "show_anatomical_area_in_request_creation": bool(getattr(django_settings, "SHOW_ANATOMICAL_AREA_IN_REQUEST_CREATION", False)),

@@ -809,6 +809,8 @@ def result_print(request):
                         if iss.doc_confirmation:
                             print_doctor = iss.pdf_print_doctor()
                             doc_execute = "фельдшер" if request.user.is_authenticated and print_doctor.user_id and print_doctor.has_group("Фельдшер") else "врач"
+                            if request.user.is_authenticated and print_doctor.user_id and print_doctor.has_group("Медицинский психолог"):
+                                doc_execute = "Медицинский психолог"
                             fwb.append(Paragraph("Исполнитель: {} {}".format(doc_execute, print_doctor.get_full_fio()), styleBold))
                         else:
                             fwb.append(

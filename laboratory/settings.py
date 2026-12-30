@@ -721,9 +721,15 @@ REQUESTS_JOURNAL_MAX_PERIOD_DAYS = 40
 REQUEST_ACCEPT_DOCTOR_CANNOT_CANCEL = False
 
 # True: подтвердить протокол может только врач, который принял заявку на себя.
+# Если протокол подтверждают от имени другого врача, этот врач тоже должен совпадать с принявшим.
 # False: подтверждает любой врач с правом подтверждения.
 # Переопределение: CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR = True в laboratory/local_settings.py
 CONFIRM_PROTOCOL_ONLY_BY_REQUEST_ACCEPTOR = False
+
+# True: на /ui/requests-fill нельзя подтвердить протокол, пока заявку не принял врач.
+# False: протокол можно подтвердить без принятия заявки.
+# Переопределение: CONFIRM_PROTOCOL_REQUIRES_REQUEST_ACCEPT = True в laboratory/local_settings.py
+CONFIRM_PROTOCOL_REQUIRES_REQUEST_ACCEPT = False
 
 # True: «Сброс подтверждения» доступен только врачу, который подтвердил документ,
 # и только в пределах lab_reset_confirm_time_min. Подтверждённая выписка это не отменяет.
