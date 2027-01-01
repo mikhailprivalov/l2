@@ -1,2 +1,2 @@
-__version__ = "2026.12.301047+b1a347"
+__version__ = "2027.1.10805+653ccd"
 VERSION = __version__
