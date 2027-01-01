@@ -32,3 +32,24 @@ class PatientEncounterHistory(models.Model):
 
     class Meta:
         ordering = ['changed_at', 'id']
+
+
+class XrayJournalEntry(models.Model):
+    entry_date = models.DateField(unique=True, db_index=True)
+    col2 = models.TextField(blank=True, default='')
+    col3 = models.TextField(blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['entry_date']
+
+
+class XrayJournalEntryHistory(models.Model):
+    entry = models.ForeignKey(XrayJournalEntry, related_name='history', null=True, blank=True, on_delete=models.SET_NULL)
+    entry_date = models.DateField(db_index=True)
+    who = models.ForeignKey('users.DoctorProfile', related_name='xray_journal_changes', null=True, blank=True, on_delete=models.SET_NULL)
+    changes = models.JSONField(default=dict, blank=True)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['changed_at', 'id']

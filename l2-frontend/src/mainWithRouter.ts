@@ -980,6 +980,16 @@ const router = new Router({
       },
     },
     {
+      path: '/ui/xray-journal',
+      name: 'xray_journal',
+      component: () => import('@/pages/XrayJournal.vue'),
+      meta: {
+        title: 'Журнал рентгензаписи',
+        fullPageLayout: true,
+        groups: ['Журнал рентгензаписи'],
+      },
+    },
+    {
       path: '*',
       redirect: (to) => ({ name: '404', hash: to.fullPath }),
       meta: {},
