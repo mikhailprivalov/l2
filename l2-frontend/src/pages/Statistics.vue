@@ -544,8 +544,8 @@
           >
             Сформировать отчёт
           </a>
-          <div v-else-if="dateRangeInvalid && !unlimitPeridStatistic ">
-            <strong>Диапазон дат должен быть не больше двух месяцев</strong>
+          <div v-else-if="dateRangeInvalid && (!unlimitPeridStatistic || currentReport?.maxPeriodDays)">
+            <strong>{{ dateRangeError }}</strong>
           </div>
         </div>
       </div>
@@ -704,6 +704,13 @@ const STATS_CATEGORIES = {
         params: [PARAMS_TYPES.DATE_RANGE],
         unlimitPeriod: true,
         url: '/statistic/xls?type=statistics-epid-numbers&date-start=<date-start>&date-end=<date-end>',
+      },
+      gistology: {
+        title: 'Гистология',
+        superuserOnly: true,
+        params: [PARAMS_TYPES.DATE_RANGE],
+        maxPeriodDays: 368,
+        url: '/statistic/xls?type=gistology&date-start=<date-start>&date-end=<date-end>',
       },
     },
   },
@@ -1049,6 +1056,10 @@ export default class Statistics extends Vue {
     return this.$store.getters.user_data.groups || [];
   }
 
+  get isSuperuser() {
+    return Boolean(this.$store.getters.user_data?.su);
+  }
+
   get unlimitPeridStatistic() {
     for (const g of this.$store.getters.user_data.groups || []) {
       if (this.unlimit_period_statistic_groups.includes(g)) {
@@ -1157,8 +1168,16 @@ export default class Statistics extends Vue {
 
   get categories() {
     return Object.keys(this.STATS_CATEGORIES)
-      .filter(id => this.STATS_CATEGORIES[id].groups.some(g => this.userGroups.includes(g)
-        && !this.disabled_categories.includes(this.STATS_CATEGORIES[id].title)))
+      .filter(id => {
+        const category = this.STATS_CATEGORIES[id];
+        if (this.disabled_categories.includes(category.title)) {
+          return false;
+        }
+        if (category.groups.some(g => this.userGroups.includes(g))) {
+          return true;
+        }
+        return this.isSuperuser && Object.keys(category.reports).some(reportId => category.reports[reportId].superuserOnly);
+      })
       .map(id => ({ id, label: this.STATS_CATEGORIES[id].title }));
   }
 
@@ -1169,8 +1188,16 @@ export default class Statistics extends Vue {
   get categoryReport() {
     return Object.fromEntries(
       Object.keys(this.currentCategory.reports)
-        .filter(id => this.currentCategory.reports[id].groups.some(g => this.userGroups.includes(g))
-          && !this.disabled_reports.includes(`${this.currentCategory.title}-${this.currentCategory.reports[id].title}`))
+        .filter(id => {
+          const report = this.currentCategory.reports[id];
+          if (this.disabled_reports.includes(`${this.currentCategory.title}-${report.title}`)) {
+            return false;
+          }
+          if (report.superuserOnly) {
+            return this.isSuperuser;
+          }
+          return (report.groups || []).some(g => this.userGroups.includes(g));
+        })
         .map(id => [id, this.currentCategory.reports[id]]),
     );
   }
@@ -1390,7 +1417,24 @@ export default class Statistics extends Vue {
     return url;
   }
 
+  get dateRangeError() {
+    if (this.currentReport?.maxPeriodDays) {
+      return `Диапазон дат должен быть не больше ${this.currentReport.maxPeriodDays} дней`;
+    }
+    return 'Диапазон дат должен быть не больше двух месяцев';
+  }
+
   get dateRangeInvalid() {
+    if (
+      this.currentReport?.maxPeriodDays
+      && this.currentReport?.params.includes(this.PARAMS_TYPES.DATE_RANGE)
+      && this.values.dateRange.start
+      && this.values.dateRange.end
+    ) {
+      const a = moment(this.values.dateRange.start);
+      const b = moment(this.values.dateRange.end);
+      return b.diff(a, 'days') > this.currentReport.maxPeriodDays;
+    }
     if (this.unlimitPeridStatistic) {
       return false;
     }

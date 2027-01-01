@@ -2510,3 +2510,58 @@ def get_epid_slave_directions_by_period(d_start, d_end, slave_research_id):
         )
         rows = namedtuplefetchall(cursor)
     return rows
+
+
+def gistology_report_sql(d_start, d_end):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT
+                directions_issledovaniya.id AS iss_id,
+                btrim(concat_ws(' ', clients_individual.family, clients_individual.name, clients_individual.patronymic)) AS patient_fio,
+                to_char(clients_individual.birthday, 'DD.MM.YYYY') AS patient_birthday,
+                replace(replace(COALESCE(snils_document.number, ''), '-', ''), ' ', '') AS snils,
+                to_char(directions_issledovaniya.time_confirmation AT TIME ZONE %(tz)s, 'DD.MM.YYYY') AS date_confirm,
+                directory_researches.title AS research_title,
+                directory_paraclinicinputfield.id AS field_id,
+                directory_paraclinicinputfield.title AS field_title,
+                directory_paraclinicinputfield."order" AS field_order,
+                directions_paraclinicresult.value,
+                directions_paraclinicresult.value_json
+            FROM directions_paraclinicresult
+            INNER JOIN directory_paraclinicinputfield
+                ON directory_paraclinicinputfield.id = directions_paraclinicresult.field_id
+                AND directory_paraclinicinputfield.for_talon = TRUE
+            INNER JOIN directions_issledovaniya
+                ON directions_issledovaniya.id = directions_paraclinicresult.issledovaniye_id
+            INNER JOIN directory_researches
+                ON directory_researches.id = directions_issledovaniya.research_id
+            INNER JOIN directions_napravleniya
+                ON directions_napravleniya.id = directions_issledovaniya.napravleniye_id
+            LEFT JOIN clients_card
+                ON clients_card.id = directions_napravleniya.client_id
+            LEFT JOIN clients_individual
+                ON clients_individual.id = clients_card.individual_id
+            LEFT JOIN clients_documenttype AS snils_type
+                ON snils_type.title = 'СНИЛС'
+            LEFT JOIN clients_document AS snils_document
+                ON snils_document.individual_id = clients_individual.id
+                AND snils_document.document_type_id = snils_type.id
+                AND snils_document.is_active = TRUE
+            WHERE directory_researches.is_gistology = TRUE
+                AND directions_issledovaniya.cancel = FALSE
+                AND directions_napravleniya.cancel = FALSE
+                AND directions_issledovaniya.time_confirmation IS NOT NULL
+                AND directions_issledovaniya.time_confirmation >= (to_date(%(d_start)s, 'DD.MM.YYYY')::timestamp AT TIME ZONE %(tz)s)
+                AND directions_issledovaniya.time_confirmation < ((to_date(%(d_end)s, 'DD.MM.YYYY') + 1)::timestamp AT TIME ZONE %(tz)s)
+                AND lower(directory_researches.title) <> 'вскрытие'
+            ORDER BY
+                directions_issledovaniya.time_confirmation,
+                directions_issledovaniya.id,
+                directory_paraclinicinputfield."order",
+                directory_paraclinicinputfield.id
+            """,
+            params={"d_start": d_start, "d_end": d_end, "tz": TIME_ZONE},
+        )
+        rows = namedtuplefetchall(cursor)
+    return rows
