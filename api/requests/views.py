@@ -594,6 +594,7 @@ def create_request(request):
         direction.is_cito = is_cito
         direction.is_dynamic = is_dynamic
         direction.is_express = is_express
+        direction.not_send_egisz = bool(request_fields.get('notSendEgisz', False))
         direction.is_request = True
         direction.contrast_amount = request_fields.get('contrastAmount', '')
         direction.dose = request_fields.get('dose', '')
@@ -614,6 +615,7 @@ def create_request(request):
                 'is_cito',
                 'is_dynamic',
                 'is_express',
+                'not_send_egisz',
                 'is_request',
                 'contrast_amount',
                 'dose',

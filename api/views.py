@@ -708,6 +708,7 @@ def current_user_info(request):
             ret["requestAllowCito"] = doctorprofile.hospital.request_allow_cito if doctorprofile.hospital_id else True
             ret["requestAllowDynamic"] = doctorprofile.hospital.request_allow_dynamic if doctorprofile.hospital_id else True
             ret["requestAllowExpress"] = doctorprofile.hospital.request_allow_express if doctorprofile.hospital_id else True
+            ret["canSendEgisz"] = bool(doctorprofile.hospital.can_send_egisz) if doctorprofile.hospital_id else False
             ret["all_hospitals_users_control"] = doctorprofile.all_hospitals_users_control
             ret["specialities"] = [] if not doctorprofile.specialities else [doctorprofile.specialities.title]
             database_groups = list(user.groups.values_list("name", flat=True))
