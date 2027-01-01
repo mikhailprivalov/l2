@@ -181,9 +181,10 @@
               </td>
               <td
                 style="max-width: 99%"
-                class="table-content-row"
+                class="table-content-row card-number-cell"
               >
-                {{ selected_card.num }}
+                <span class="card-number-value">{{ selected_card.num }}</span>
+                <slot name="card_number_extra" />
                 <span
                   v-if="selected_card.isArchive"
                   class="is-archive"
@@ -1572,6 +1573,11 @@ td:not(.select-td):not(.cl-td) {
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: middle;
+}
+
+.card-number-cell {
+  overflow: visible;
+  white-space: nowrap;
 }
 
 .content-picker {

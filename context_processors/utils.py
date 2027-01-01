@@ -45,7 +45,7 @@ def menu(request):
     if request.user.is_authenticated and request.headers.get('X-Requested-With') != 'XMLHttpRequest':
         groups = [str(x) for x in request.user.groups.all()] if hasattr(request.user, 'groups') else []
 
-        k = f'menu:{VERSION}:{get_md5(";".join(groups))}:{SettingManager.l2_modules_md5_of_values()}:{int(bool(HIDE_DOCUMENT_MANAGER))}:employees-mgmt-dou-r'
+        k = f'menu:{VERSION}:{get_md5(";".join(groups))}:{SettingManager.l2_modules_md5_of_values()}:{int(bool(HIDE_DOCUMENT_MANAGER))}:employees-mgmt-dou-r-appeals-journal'
         data = cache.get(k)
         if not data:
             pages = [
@@ -188,6 +188,12 @@ def menu(request):
                     "title": "Журнал заявок",
                     "nt": False,
                     "access": ["Журнал заявок"],
+                },
+                {
+                    "url": '/ui/appeals-journal',
+                    "title": "Журнал обращений",
+                    "nt": False,
+                    "access": ["Журнал обращений"],
                 },
                 {
                     "url": '/ui/extra-notification',

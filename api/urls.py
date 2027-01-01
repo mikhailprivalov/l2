@@ -160,4 +160,5 @@ urlpatterns = [
     path('requests/', include('api.requests.urls')),
     path('logs/', include('api.logs.urls')),
     path('indicators/', include('api.indicators.urls')),
+    path('journals/', include('api.journals.urls')),
 ]
