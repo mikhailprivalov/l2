@@ -11,6 +11,9 @@
         :selected-researches="selected_researches"
         bottom_picker="true"
       >
+        <template slot="card_number_extra">
+          <AddToAppealsJournalButton :card-pk="selected_card.pk" />
+        </template>
         <div
           slot="for_card"
           class="text-right"
@@ -221,6 +224,7 @@ import Split from 'split-grid';
 
 import ResearchesPicker from '@/ui-cards/ResearchesPicker.vue';
 import PatientPicker from '@/ui-cards/PatientPicker.vue';
+import AddToAppealsJournalButton from '@/ui-cards/AddToAppealsJournalButton.vue';
 import SelectedResearches from '@/ui-cards/SelectedResearches.vue';
 import DirectionsHistory from '@/ui-cards/DirectionsHistory/index.vue';
 import ResultsViewer from '@/modals/ResultsViewer.vue';
@@ -248,6 +252,7 @@ export default {
     CallDoctor,
     DirectAndPlanSwitcher,
     PatientPicker,
+    AddToAppealsJournalButton,
     ResearchesPicker,
     SelectedResearches,
     DirectionsHistory,

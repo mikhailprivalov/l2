@@ -71,6 +71,7 @@ INSTALLED_APPS = (
     'document_management',
     'cash_registers',
     'equipment',
+    'journals',
 )
 
 MIDDLEWARE = [

@@ -970,6 +970,16 @@ const router = new Router({
       },
     },
     {
+      path: '/ui/appeals-journal',
+      name: 'appeals_journal',
+      component: () => import('@/pages/AppealsJournal.vue'),
+      meta: {
+        title: 'Журнал обращений',
+        fullPageLayout: true,
+        groups: ['Журнал обращений'],
+      },
+    },
+    {
       path: '*',
       redirect: (to) => ({ name: '404', hash: to.fullPath }),
       meta: {},
